@@ -140,6 +140,7 @@ export default function App() {
     .pm-detail-counter-mobile{display:none;}
     .pm-pubsite-hcats::-webkit-scrollbar{display:none;}
     .pm-show-sm{display:none;}
+    .pm-so-cel{display:none;}
     @media(max-width:760px){
       .pm-show-sm{display:block!important;}
       .pm-cmp-cards{grid-template-columns:1fr!important;}
@@ -150,11 +151,19 @@ export default function App() {
       .pm-hide-sm{display:none!important;}
 
       /* ── painel de gestão — telemóvel ── */
-      .pm-res-toolbar{flex-direction:column!important;align-items:stretch!important;}
-      .pm-res-toggle{width:100%!important;}
-      .pm-res-toggle button{flex:1!important;}
-      .pm-res-monthpicker{margin-left:0!important;display:flex!important;justify-content:center!important;}
-      .pm-res-navrow{margin-left:0!important;width:100%!important;justify-content:center!important;flex-wrap:wrap!important;row-gap:8px!important;}
+      /* barra das reservas: abas só com ícone + pesquisa na 1.ª linha; mês e
+         navegação na 2.ª; filtros (só ícones) na 3.ª, a deslizar de lado */
+      .pm-so-cel{display:inline-flex!important;}
+      .pm-res-toolbar{flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;gap:10px 8px!important;padding:12px!important;}
+      .pm-res-toggle{width:auto!important;flex-shrink:0!important;}
+      .pm-res-toggle button{padding:7px 12px!important;}
+      .pm-res-busca{flex:1 1 120px!important;min-width:0!important;}
+      .pm-res-busca input{width:100%!important;}
+      .pm-res-monthpicker{margin-left:0!important;flex:1 1 140px!important;min-width:0!important;}
+      .pm-res-monthpicker>button{padding:5px 4px!important;font-size:15.5px!important;max-width:100%!important;}
+      .pm-res-navrow{margin-left:auto!important;gap:6px!important;flex-wrap:nowrap!important;}
+      .pm-res-filtros{gap:8px!important;scrollbar-width:none;}
+      .pm-res-filtros::-webkit-scrollbar{display:none;}
       .pm-res-legend{gap:10px!important;justify-content:center!important;}
       .pm-fin-kpi-value{font-size:15px!important;}
       .pm-pay-mobile{display:block!important;}

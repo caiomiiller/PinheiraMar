@@ -3,7 +3,7 @@ import { Plus, Search, Download, Upload, Database, Pencil, Trash2, Copy, Chevron
   X, Check, AlertCircle, CalendarDays, ChevronLeft, ChevronRight, Tag,
   Clock, Info, Users, Wallet, LogIn, LogOut, Car, Sparkles, PawPrint, Umbrella,
   BedDouble, Baby, Percent, Wind, Waves, Utensils, Wifi, Flame, Shield, Gift,
-  Sun, Shirt, Sofa, Home } from 'lucide-react';
+  Sun, Shirt, Sofa, Home, List, BarChart3 } from 'lucide-react';
 import { C, F, R, objetoTema, temaEscuroAtivo, SIMBOLO_RESIDENCIAL } from '../../lib/constants';
 import { money, nights, ymd, today, parseYMD, fmtShort, uid, code, isAvailable, stayBreakdown,
   nightlyRate, addDays, holidaysOn, HOLIDAY_LABELS, WD, HOLIDAY_COLORS, MS,
@@ -163,7 +163,16 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
     onOpenedReservation?.();
   }, [openReservationId]);
 
-  const COLW = 38, NAMEW = 170; // reduzido para mostrar mais dias do mês sem rolar tanto
+  // No telemóvel (mesmo corte do CSS, 760px) a coluna dos apartamentos fica
+  // estreita e FIXA à esquerda ao rolar os dias; no computador nada muda.
+  const [celular, setCelular] = useState(() => { try { return window.matchMedia('(max-width:760px)').matches; } catch { return false; } });
+  useEffect(() => {
+    let mq; try { mq = window.matchMedia('(max-width:760px)'); } catch { return undefined; }
+    const f = () => setCelular(mq.matches);
+    mq.addEventListener?.('change', f);
+    return () => mq.removeEventListener?.('change', f);
+  }, []);
+  const COLW = 38, NAMEW = celular ? 104 : 170; // reduzido para mostrar mais dias do mês sem rolar tanto
   // Número de dias mostrados = dias no mês de `start`. Ao escolher um mês no
   // seletor, `start` fica no dia 1 desse mês, logo mostra 1 a 28-31 (mês
   // inteiro). Ao navegar pelas setas < > (shiftWeek, 7 em 7 dias), `start`
@@ -205,14 +214,17 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
     { key: null, label: 'Todos', icone: <Home size={15} /> },
     ...(data.residenciais || []).filter(r => aptsAtivos.some(a => a.residencialId === r.id)).map(r => ({
       key: `res:${r.id}`, label: nomeCurtoRes(r),
-      icone: SIMBOLO_RESIDENCIAL[r.id] ? <img src={SIMBOLO_RESIDENCIAL[r.id]} alt="" style={{ width: 18, height: 18, objectFit: 'contain' }} /> : <Home size={15} />,
+      icone: SIMBOLO_RESIDENCIAL[r.id]
+        // fundo branco também no tema escuro: o símbolo não se via sobre o escuro
+        ? <span style={{ width: 22, height: 22, borderRadius: 6, background: C.white, display: 'grid', placeItems: 'center', padding: 2, boxSizing: 'border-box', flexShrink: 0 }}><img src={SIMBOLO_RESIDENCIAL[r.id]} alt="" style={{ width: 18, height: 18, objectFit: 'contain', display: 'block' }} /></span>
+        : <Home size={15} />,
     })),
     { sep: true },
     { key: 'frente_mar', label: 'Frente para o mar', icone: <Waves size={15} /> },
-    { key: 'cap2', label: 'Até 2 pessoas', icone: <Users size={15} /> },
-    { key: 'cap4', label: 'Até 4 pessoas', icone: <Users size={15} /> },
-    { key: 'cap6', label: 'Até 6 pessoas', icone: <Users size={15} /> },
-    { key: 'cap8', label: '8+ pessoas', icone: <Users size={15} /> },
+    { key: 'cap2', label: 'Até 2 pessoas', curto: '2', icone: <Users size={15} /> },
+    { key: 'cap4', label: 'Até 4 pessoas', curto: '4', icone: <Users size={15} /> },
+    { key: 'cap6', label: 'Até 6 pessoas', curto: '6', icone: <Users size={15} /> },
+    { key: 'cap8', label: '8+ pessoas', curto: '8+', icone: <Users size={15} /> },
   ].filter(c => c.sep || !c.key || aptsAtivos.some(a => naCategoria(a, c.key)))
    .map(c => (c.sep ? c : { ...c, n: aptsAtivos.filter(a => naCategoria(a, c.key)).length }));
   // filtro guardado que deixou de existir (ex.: residencial removido) = Todos
@@ -222,12 +234,14 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
   const cap1 = (str) => str.charAt(0).toUpperCase() + str.slice(1);
   const monthLabel = useMemo(() => {
     const a = days[0], b = days[days.length - 1];
-    const mName = (d) => cap1(d.toLocaleDateString('pt-BR', { month: 'long' }));
+    // no telemóvel, mês abreviado ("Dez 2026") para caber ao lado das setas
+    const mName = (d) => cap1(d.toLocaleDateString('pt-BR', { month: celular ? 'short' : 'long' }).replace('.', ''));
     const ya = a.getFullYear(), yb = b.getFullYear();
-    if (a.getMonth() === b.getMonth() && ya === yb) return `${mName(a)} de ${ya}`;
-    if (ya === yb) return `${mName(a)} – ${mName(b)} de ${ya}`;
+    const de = celular ? ' ' : ' de ';
+    if (a.getMonth() === b.getMonth() && ya === yb) return `${mName(a)}${de}${ya}`;
+    if (ya === yb) return `${mName(a)} – ${mName(b)}${de}${ya}`;
     return `${mName(a)} ${ya} – ${mName(b)} ${yb}`;
-  }, [days]);
+  }, [days, celular]);
 
   /* jump to start of a given month/year */
   const jumpToMonth = (year, month) => {
@@ -498,7 +512,11 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
       <Card className="pm-res-toolbar" style={{ padding: 14, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <div className="pm-res-toggle" style={{ display: 'flex', background: C.espuma, borderRadius: R.cartao, padding: 3 }}>
           {['calendario', 'lista', 'comparar'].map(v => (
-            <button key={v} onClick={() => setView(v)} style={{ padding: '7px 16px', border: 'none', borderRadius: R.campo, cursor: 'pointer', fontSize: 13.5, fontWeight: 600, background: view === v ? C.superficie : 'transparent', color: view === v ? C.ink : C.inkSoft, boxShadow: view === v ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }}>{v === 'calendario' ? 'Calendário' : v === 'lista' ? 'Lista' : 'Comparar anos'}</button>
+            <button key={v} onClick={() => setView(v)} style={{ padding: '7px 16px', border: 'none', borderRadius: R.campo, cursor: 'pointer', fontSize: 13.5, fontWeight: 600, background: view === v ? C.superficie : 'transparent', color: view === v ? C.ink : C.inkSoft, boxShadow: view === v ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }}
+              aria-label={v === 'calendario' ? 'Calendário' : v === 'lista' ? 'Lista' : 'Comparar anos'} title={v === 'calendario' ? 'Calendário' : v === 'lista' ? 'Lista' : 'Comparar anos'}>
+              <span className="pm-so-cel" style={{ alignItems: 'center' }}>{v === 'calendario' ? <CalendarDays size={17} /> : v === 'lista' ? <List size={17} /> : <BarChart3 size={17} />}</span>
+              <span className="pm-hide-sm">{v === 'calendario' ? 'Calendário' : v === 'lista' ? 'Lista' : 'Comparar anos'}</span>
+            </button>
           ))}
         </div>
 
@@ -507,10 +525,10 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
             Funciona nas duas vistas: filtra a tabela na Lista, e mostra um
             dropdown de atalho para abrir a reserva diretamente a partir do
             Calendário. */}
-        {view !== 'comparar' && <div style={{ position: 'relative' }}>
+        {view !== 'comparar' && <div className="pm-res-busca" style={{ position: 'relative' }}>
           <Search size={14} color={C.inkSoft} style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
           <TextInput value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Pesquisar código, hóspede, apartamento…"
+            placeholder={celular ? 'Pesquisar reserva…' : 'Pesquisar código, hóspede, apartamento…'}
             style={{ width: 260, height: 34, paddingLeft: 30, fontSize: 13 }} />
           {search.trim() && (
             <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, zIndex: 60, background: C.superficie, border: `1px solid ${C.line}`, borderRadius: R.cartao, boxShadow: '0 14px 34px rgba(10,40,46,.18)', width: 340, maxHeight: 340, overflowY: 'auto' }}>
@@ -543,8 +561,8 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
           <div className="pm-res-monthpicker" style={{ position: 'relative', marginLeft: 8 }} ref={monthPickerRef}>
             <button onClick={() => setMonthPickerOpen(o => !o)}
               style={{ display: 'flex', alignItems: 'center', gap: 8, background: monthPickerOpen ? C.espuma : 'none', border: `1px solid ${monthPickerOpen ? C.line : 'transparent'}`, borderRadius: R.cartao, padding: '5px 12px', cursor: 'pointer', fontFamily: F.disp, fontSize: 17, fontWeight: 600, color: C.ink }}>
-              <CalendarDays size={16} color={C.brisa} />
-              {monthLabel}
+              <CalendarDays size={16} color={C.brisa} className="pm-hide-sm" />
+              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>{monthLabel}</span>
               <ChevronDown size={14} color={C.brisa} style={{ transform: monthPickerOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />
             </button>
 
@@ -613,32 +631,38 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
               {/* 7 dias atrás */}
               <button onClick={() => shiftWeek(-1)} title="Recuar 7 dias"
-                style={{ height: 32, padding: '0 10px', border: `1px solid ${C.line}`, borderRadius: '8px 0 0 8px', background: C.superficie, cursor: 'pointer', display: 'flex', alignItems: 'center', color: C.inkSoft }}>
+                style={{ height: 32, padding: celular ? '0 8px' : '0 10px', border: `1px solid ${C.line}`, borderRadius: '8px 0 0 8px', background: C.superficie, cursor: 'pointer', display: 'flex', alignItems: 'center', color: C.inkSoft }}>
                 <ChevronLeft size={14} />
               </button>
               {/* hoje */}
               <button onClick={() => setStart(today())} title="Ir para o dia atual"
-                style={{ height: 32, padding: '0 12px', border: `1px solid ${C.line}`, borderLeft: 'none', background: C.superficie, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: C.ink }}>
+                style={{ height: 32, padding: celular ? '0 8px' : '0 12px', border: `1px solid ${C.line}`, borderLeft: 'none', background: C.superficie, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: C.ink }}>
                 Hoje
               </button>
               {/* 7 dias à frente */}
               <button onClick={() => shiftWeek(1)} title="Avançar 7 dias"
-                style={{ height: 32, padding: '0 10px', border: `1px solid ${C.line}`, borderLeft: 'none', borderRadius: '0 8px 8px 0', background: C.superficie, cursor: 'pointer', display: 'flex', alignItems: 'center', color: C.inkSoft }}>
+                style={{ height: 32, padding: celular ? '0 8px' : '0 10px', border: `1px solid ${C.line}`, borderLeft: 'none', borderRadius: '0 8px 8px 0', background: C.superficie, cursor: 'pointer', display: 'flex', alignItems: 'center', color: C.inkSoft }}>
                 <ChevronRight size={14} />
               </button>
             </div>
 
             <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: C.inkSoft, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-              <input type="checkbox" checked={showPrices} onChange={e => setShowPrices(e.target.checked)} /> Mostrar preços
+              <input type="checkbox" checked={showPrices} onChange={e => setShowPrices(e.target.checked)} aria-label="Mostrar preços" className="pm-hide-sm" />
+              {/* telemóvel: só o ícone, que acende quando os preços estão à vista */}
+              <span className="pm-so-cel" title="Mostrar preços" style={{ alignItems: 'center', justifyContent: 'center', width: 34, height: 32, borderRadius: R.campo, border: `1px solid ${showPrices ? C.ink : C.line}`, background: showPrices ? C.espuma : 'transparent', color: showPrices ? C.ink : C.inkSoft }}><Tag size={15} /></span>
+              <span className="pm-hide-sm">Mostrar preços</span>
             </label>
           </div>
           <div className="pm-res-filtros" role="group" aria-label="Filtrar apartamentos" style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
             {categoriasPainel.map((c, i) => c.sep
               ? <span key={'sep' + i} aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
               : (
-                <button key={c.key || 'todos'} type="button" onClick={() => setCatPainel(c.key)} aria-pressed={catAtiva === c.key}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 12px', borderRadius: R.pilula, border: `1px solid ${catAtiva === c.key ? C.ink : C.line}`, background: catAtiva === c.key ? C.espuma : 'transparent', color: catAtiva === c.key ? C.ink : C.inkSoft, fontSize: 13, fontWeight: catAtiva === c.key ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
-                  {c.icone} {c.label} <span style={{ fontSize: 11.5, color: C.inkSoft, fontWeight: 600 }}>{c.n}</span>
+                <button key={c.key || 'todos'} type="button" onClick={() => setCatPainel(c.key)} aria-pressed={catAtiva === c.key} aria-label={c.label} title={c.label}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: celular ? 38 : 32, padding: celular ? '0 11px' : '0 12px', borderRadius: R.pilula, border: `1px solid ${catAtiva === c.key ? C.ink : C.line}`, background: catAtiva === c.key ? C.espuma : 'transparent', color: catAtiva === c.key ? C.ink : C.inkSoft, fontSize: 13, fontWeight: catAtiva === c.key ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
+                  {c.icone}
+                  {celular
+                    ? (c.curto && <span style={{ fontSize: 13.5, fontWeight: 700 }}>{c.curto}</span>)
+                    : <>{c.label} <span style={{ fontSize: 11.5, color: C.inkSoft, fontWeight: 600 }}>{c.n}</span></>}
                 </button>
               ))}
           </div>
@@ -651,7 +675,7 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
             <div style={{ minWidth: NAMEW + DAYS * COLW }}>
               {/* header */}
               <div style={{ display: 'flex', borderBottom: `1px solid ${C.line}`, background: C.espuma, position: 'sticky', top: 0 }}>
-                <div style={{ width: NAMEW, flexShrink: 0, padding: '10px 14px', fontSize: 12.5, fontWeight: 700, color: C.inkSoft, borderRight: `1px solid ${C.line}` }}>Apartamento</div>
+                <div style={{ width: NAMEW, flexShrink: 0, padding: celular ? '10px 8px' : '10px 14px', fontSize: 12.5, fontWeight: 700, color: C.inkSoft, borderRight: `1px solid ${C.line}`, ...(celular ? { position: 'sticky', left: 0, zIndex: 6, background: C.espuma } : {}) }}>{celular ? 'Apto' : 'Apartamento'}</div>
                 {days.map((d, i) => {
                   const we = d.getDay() === 0 || d.getDay() === 6;
                   const isToday = ymd(d) === ymd(today());
@@ -694,10 +718,10 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 }).filter(x => x.right - x.left > 4);
                 return (
                   <div key={apt.id} style={{ display: 'flex', borderBottom: `1px solid ${C.line}` }}>
-                    <div style={{ width: NAMEW, flexShrink: 0, padding: '0 14px', borderRight: `1px solid ${C.line}`, background: C.superficie, display: 'flex', alignItems: 'center' }}>
+                    <div style={{ width: NAMEW, flexShrink: 0, padding: celular ? '0 8px' : '0 14px', borderRight: `1px solid ${C.line}`, background: C.superficie, display: 'flex', alignItems: 'center', ...(celular ? { position: 'sticky', left: 0, zIndex: 6, boxShadow: '2px 0 4px rgba(0,0,0,.12)' } : {}) }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', overflow: 'hidden' }}>
                         <span style={{ fontWeight: 600, fontSize: 13.5, whiteSpace: 'nowrap' }}>{apt.nome}</span>
-                        <ResBadge residencial={residencial} />
+                        {!celular && <ResBadge residencial={residencial} />}
                         <span style={{ fontSize: 11.5, color: C.inkSoft, whiteSpace: 'nowrap' }}>{apt.capacidade}p</span>
                       </div>
                     </div>

@@ -78,10 +78,11 @@ export function Admin({ data, update, initialResidencialId, onTema }) {
       {/* sidebar (md+) */}
       <aside className="pm-sidebar" style={{ width: sidebarCollapsed ? 68 : 240, transition: 'width .16s ease', background: tema.fundo, color: tema.textoSec, flexShrink: 0, padding: '22px 14px', position: 'sticky', top: 0, height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 8px 10px', justifyContent: sidebarCollapsed ? 'center' : 'flex-start' }}>
-          {/* símbolo do residencial escolhido, num quadrado branco (as ondas
-              do Caminho do Mar sumiam sobre o fundo azul do próprio tema) */}
+          {/* símbolo do residencial escolhido, num quadrado SEMPRE branco (as
+              ondas do Caminho do Mar sumiam sobre o fundo azul; no tema escuro
+              o símbolo ficava irreconhecível sobre fundo escuro) */}
           {simbolo
-            ? <div title={residencial.nome} style={{ width: 40, height: 40, borderRadius: R.campo, background: C.superficie, display: 'grid', placeItems: 'center', flexShrink: 0, padding: 5, boxSizing: 'border-box', boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
+            ? <div title={residencial.nome} style={{ width: 40, height: 40, borderRadius: R.campo, background: C.white, display: 'grid', placeItems: 'center', flexShrink: 0, padding: 5, boxSizing: 'border-box', boxShadow: '0 1px 3px rgba(0,0,0,.18)' }}>
                 <img key={simbolo} src={simbolo} alt={residencial.nome} className="pm-pop" style={{ width: 30, height: 30, objectFit: 'contain', display: 'block' }} />
               </div>
             : <div style={{ width: 34, height: 34, borderRadius: R.campo, background: 'rgba(255,255,255,.14)', display: 'grid', placeItems: 'center', color: C.white, flexShrink: 0 }}><Waves size={19} /></div>}
@@ -151,7 +152,7 @@ export function Admin({ data, update, initialResidencialId, onTema }) {
             }}>
               <span style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
                 {simbolo && (
-                  <span style={{ width: 26, height: 26, borderRadius: 6, background: C.superficie, display: 'grid', placeItems: 'center', padding: 3, boxSizing: 'border-box', flexShrink: 0 }}>
+                  <span style={{ width: 26, height: 26, borderRadius: 6, background: C.white, display: 'grid', placeItems: 'center', padding: 3, boxSizing: 'border-box', flexShrink: 0 }}>
                     <img src={simbolo} alt="" style={{ width: 20, height: 20, objectFit: 'contain', display: 'block' }} />
                   </span>
                 )}
