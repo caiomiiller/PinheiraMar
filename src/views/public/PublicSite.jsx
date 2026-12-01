@@ -958,7 +958,7 @@ function PublicSiteConteudo({ data, onReservar, lang, setLang, idiomasAtivos }) 
       {/* ══ BUSCA — sempre visível no telemóvel, sem esconder atrás de um botão. Público-alvo 50+:
              mais direto ver os campos logo de cara do que ter de descobrir onde tocar. ══ */}
       <div ref={searchInlineRef} className="pm-pubsite-search-inline" style={{ display: 'none', padding: '18px 16px 22px', borderBottom: `1px solid ${BORDER}`, background: WHITE }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, rowGap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 }}>
           <div style={{ fontSize: 20, fontWeight: 500, flex: '1 1 0', minWidth: 0 }}>{tr('m_search_title')}</div>
           {/* idioma no telemóvel: logo ao lado do título da busca, à vista
               desde o início (antes só aparecia lá em baixo, em "Conheça a Pinheira") */}
@@ -972,13 +972,16 @@ function PublicSiteConteudo({ data, onReservar, lang, setLang, idiomasAtivos }) 
               ))}
             </div>
           )}
-          {!!(ci || co || hosp) && (
+        </div>
+        {/* "Limpar" numa linha própria, por baixo do título — não mexe nas bandeiras */}
+        {!!(ci || co || hosp) && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -6, marginBottom: 14 }}>
             <button onClick={() => { setCi(''); setCo(''); setHosp(0); setCalOpen(false); }}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 40, fontSize: 16, fontWeight: 700, color: BRAND.marinho, background: WHITE, border: `1px solid ${BORDER}`, borderRadius: R.pilula, cursor: 'pointer', padding: '0 14px', marginLeft: 'auto' }}>
+              style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 40, fontSize: 16, fontWeight: 700, color: BRAND.marinho, background: WHITE, border: `1px solid ${BORDER}`, borderRadius: R.pilula, cursor: 'pointer', padding: '0 14px' }}>
               <X size={15} /> {tr('m_clear')}
             </button>
-          )}
-        </div>
+          </div>
+        )}
         <div style={{ display: 'grid', gap: 16 }}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <DateCard label={tr('m_arrival')} value={ci} compact onClick={() => setCalOpen(o => !o)} />
