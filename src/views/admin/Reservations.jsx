@@ -3,8 +3,8 @@ import { Plus, Search, Download, Upload, Database, Pencil, Trash2, Copy, Chevron
   X, Check, AlertCircle, CalendarDays, ChevronLeft, ChevronRight, Tag,
   Clock, Info, Users, Wallet, LogIn, LogOut, Car, Sparkles, PawPrint, Umbrella,
   BedDouble, Baby, Percent, Wind, Waves, Utensils, Wifi, Flame, Shield, Gift,
-  Sun, Shirt, Sofa } from 'lucide-react';
-import { C, F, R, objetoTema, temaEscuroAtivo } from '../../lib/constants';
+  Sun, Shirt, Sofa, Home } from 'lucide-react';
+import { C, F, R, objetoTema, temaEscuroAtivo, SIMBOLO_RESIDENCIAL } from '../../lib/constants';
 import { money, nights, ymd, today, parseYMD, fmtShort, uid, code, isAvailable, stayBreakdown,
   nightlyRate, addDays, holidaysOn, HOLIDAY_LABELS, WD, HOLIDAY_COLORS, MS,
   seasonForDate, aptRates, roomFullName, overlaps, capacidadeBaseOf } from '../../lib/helpers';
@@ -138,6 +138,12 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
   // a pedido do Caio (2026-09-26).
   const [start, setStart] = useState(() => today());
   const [showPrices, setShowPrices] = useState(false);
+  // Filtro do calendário — o mesmo do site público (residencial, frente para
+  // o mar, lotação). Só muda o que se VÊ: não toca em reservas. Fica guardado
+  // neste navegador para o painel abrir com o último filtro usado.
+  const CHAVE_CAT = 'pinheiramar:painel-filtro';
+  const [catPainel, setCatPainelEstado] = useState(() => { try { return localStorage.getItem(CHAVE_CAT) || null; } catch { return null; } });
+  const setCatPainel = (k) => { setCatPainelEstado(k); try { if (k) localStorage.setItem(CHAVE_CAT, k); else localStorage.removeItem(CHAVE_CAT); } catch { /* sem armazenamento */ } };
   const [editing, setEditing] = useState(null);
   const [prefill, setPrefill] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null); // reserva pendente de exclusão rápida a partir da lista
@@ -185,6 +191,33 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
   const DAYS = Math.max(daysInMonth, fitCols);
   const days = useMemo(() => Array.from({ length: DAYS }, (_, i) => addDays(start, i)), [start, DAYS]);
   const aptName = (id) => data.apartamentos.find(a => a.id === id)?.nome || '—';
+  const aptsAtivos = data.apartamentos.filter(a => a.ativo !== false);
+  const naCategoria = (apt, k) => {
+    if (!k) return true;
+    if (k.startsWith('res:')) return apt.residencialId === k.slice(4);
+    if (k === 'frente_mar') return apt.vista === 'Frente Mar';
+    if (k === 'cap8') return apt.capacidade >= 8;
+    if (/^cap\d$/.test(k)) return apt.capacidade === Number(k.slice(3));
+    return true;
+  };
+  const nomeCurtoRes = (r) => String(r.nome || '').replace(/^Residencial\s+/i, '');
+  const categoriasPainel = [
+    { key: null, label: 'Todos', icone: <Home size={15} /> },
+    ...(data.residenciais || []).filter(r => aptsAtivos.some(a => a.residencialId === r.id)).map(r => ({
+      key: `res:${r.id}`, label: nomeCurtoRes(r),
+      icone: SIMBOLO_RESIDENCIAL[r.id] ? <img src={SIMBOLO_RESIDENCIAL[r.id]} alt="" style={{ width: 18, height: 18, objectFit: 'contain' }} /> : <Home size={15} />,
+    })),
+    { sep: true },
+    { key: 'frente_mar', label: 'Frente para o mar', icone: <Waves size={15} /> },
+    { key: 'cap2', label: 'Até 2 pessoas', icone: <Users size={15} /> },
+    { key: 'cap4', label: 'Até 4 pessoas', icone: <Users size={15} /> },
+    { key: 'cap6', label: 'Até 6 pessoas', icone: <Users size={15} /> },
+    { key: 'cap8', label: '8+ pessoas', icone: <Users size={15} /> },
+  ].filter(c => c.sep || !c.key || aptsAtivos.some(a => naCategoria(a, c.key)))
+   .map(c => (c.sep ? c : { ...c, n: aptsAtivos.filter(a => naCategoria(a, c.key)).length }));
+  // filtro guardado que deixou de existir (ex.: residencial removido) = Todos
+  const catAtiva = categoriasPainel.some(c => c.key === catPainel) ? catPainel : null;
+  const aptsCalendario = data.apartamentos.filter(a => naCategoria(a, catAtiva));
   const aptResidencial = (id) => residencialOf(data, data.apartamentos.find(a => a.id === id));
   const cap1 = (str) => str.charAt(0).toUpperCase() + str.slice(1);
   const monthLabel = useMemo(() => {
@@ -599,6 +632,16 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
               <input type="checkbox" checked={showPrices} onChange={e => setShowPrices(e.target.checked)} /> Mostrar preços
             </label>
           </div>
+          <div className="pm-res-filtros" role="group" aria-label="Filtrar apartamentos" style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
+            {categoriasPainel.map((c, i) => c.sep
+              ? <span key={'sep' + i} aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
+              : (
+                <button key={c.key || 'todos'} type="button" onClick={() => setCatPainel(c.key)} aria-pressed={catAtiva === c.key}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: 32, padding: '0 12px', borderRadius: R.pilula, border: `1px solid ${catAtiva === c.key ? C.ink : C.line}`, background: catAtiva === c.key ? C.espuma : 'transparent', color: catAtiva === c.key ? C.ink : C.inkSoft, fontSize: 13, fontWeight: catAtiva === c.key ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
+                  {c.icone} {c.label} <span style={{ fontSize: 11.5, color: C.inkSoft, fontWeight: 600 }}>{c.n}</span>
+                </button>
+              ))}
+          </div>
         </>}
       </Card>
 
@@ -636,7 +679,7 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 })}
               </div>
               {/* rows */}
-              {data.apartamentos.map(apt => {
+              {aptsCalendario.map(apt => {
                 // residencial do apartamento — precisa dele para o sinalPct
                 // usado no prefixo "50% " das reservas em estado "Reservado"
                 // (ver etiqueta da barra abaixo).
