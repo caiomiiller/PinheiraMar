@@ -958,11 +958,23 @@ function PublicSiteConteudo({ data, onReservar, lang, setLang, idiomasAtivos }) 
       {/* ══ BUSCA — sempre visível no telemóvel, sem esconder atrás de um botão. Público-alvo 50+:
              mais direto ver os campos logo de cara do que ter de descobrir onde tocar. ══ */}
       <div ref={searchInlineRef} className="pm-pubsite-search-inline" style={{ display: 'none', padding: '18px 16px 22px', borderBottom: `1px solid ${BORDER}`, background: WHITE }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 16 }}>
-          <div style={{ fontSize: 20, fontWeight: 500 }}>{tr('m_search_title')}</div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, rowGap: 10, flexWrap: 'wrap', marginBottom: 16 }}>
+          <div style={{ fontSize: 20, fontWeight: 500, flex: '1 1 0', minWidth: 0 }}>{tr('m_search_title')}</div>
+          {/* idioma no telemóvel: logo ao lado do título da busca, à vista
+              desde o início (antes só aparecia lá em baixo, em "Conheça a Pinheira") */}
+          {idiomasAtivos.length > 1 && (
+            <div role="group" aria-label="Idioma" style={{ display: 'flex', gap: 0, flexShrink: 0, marginRight: -4 }}>
+              {idiomasAtivos.map(id => (
+                <button key={id.codigo} type="button" onClick={() => setLang(id.codigo)} title={id.nativo} aria-label={id.nativo} aria-pressed={lang === id.codigo}
+                  style={{ width: 38, height: 38, borderRadius: '50%', border: lang === id.codigo ? `1px solid ${BLACK}` : '1px solid transparent', background: 'transparent', cursor: 'pointer', fontSize: 18, display: 'grid', placeItems: 'center', padding: 0 }}>
+                  {id.bandeira}
+                </button>
+              ))}
+            </div>
+          )}
           {!!(ci || co || hosp) && (
             <button onClick={() => { setCi(''); setCo(''); setHosp(0); setCalOpen(false); }}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 40, fontSize: 16, fontWeight: 700, color: BRAND.marinho, background: WHITE, border: `1px solid ${BORDER}`, borderRadius: R.pilula, cursor: 'pointer', padding: '0 14px' }}>
+              style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 40, fontSize: 16, fontWeight: 700, color: BRAND.marinho, background: WHITE, border: `1px solid ${BORDER}`, borderRadius: R.pilula, cursor: 'pointer', padding: '0 14px', marginLeft: 'auto' }}>
               <X size={15} /> {tr('m_clear')}
             </button>
           )}
