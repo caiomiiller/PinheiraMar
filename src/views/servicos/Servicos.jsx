@@ -866,8 +866,13 @@ function PainelTV({ ctx, erroRede }) {
   const n = (...s) => lista.filter(a => s.includes(a.x.status)).length;
   const residenciais = [...new Set(aptos.map(a => a.residencial))];
   const recado = config.recado && config.recado.dia === dia ? config.recado.texto : '';
-  const nomeDe = (id) => aptos.find(a => a.id === id)?.nome || id;
-  const ordemPiso = (a, b) => nivelPiso(b.piso) - nivelPiso(a.piso) || a.ordem - b.ordem;
+  const aptoDe = (id) => aptos.find(a => a.id === id);
+  // agrupa uma lista por residencial, na ordem em que os residenciais aparecem
+  const porRes = (lst) => residenciais.map(r => [r, lst.filter(a => a.residencial === r)]).filter(([, l]) => l.length);
+  // na TV: pelo número do apartamento, do maior para o menor (Apto 317 … Apto 101)
+  const numero = (a) => { const m = String(a.nome || '').match(/\d+/); return m ? Number(m[0]) : 0; };
+  const ordemNum = (a, b) => numero(b) - numero(a) || a.ordem - b.ordem;
+  const ordemPiso = ordemNum;
   const saidas = lista.filter(a => reservas[a.id]?.saida || (a.x.tipo === 'limpeza' && a.x.status !== 'livre')).sort(ordemPiso);
   const chegadas = lista.filter(a => a.x.checkin).sort(ordemPiso);
   const amanhaSai = Object.values(amanha).filter(r => r.saida).map(r => r.apto_id);
@@ -919,12 +924,25 @@ function PainelTV({ ctx, erroRede }) {
 
       <aside className="tv-side">
         <section><h3>Saídas hoje <span>{saidas.length}</span></h3>
-          {saidas.length ? <ul>{saidas.map(a => <li key={a.id}><b>{a.nome}</b><span className="tv-pill" style={{ background: ST[a.x.status].c }}>{stTexto(a.x)}</span></li>)}</ul> : <p>Nenhuma.</p>}</section>
+          {saidas.length ? porRes(saidas).map(([r, l]) => (
+            <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
+              <ul>{l.map(a => <li key={a.id}><b>{a.nome}</b><span className="tv-pill" style={{ background: ST[a.x.status].c }}>{stTexto(a.x)}</span></li>)}</ul></div>
+          )) : <p>Nenhuma.</p>}</section>
         <section><h3>Chegadas hoje · 14h <span>{chegadas.length}</span></h3>
-          {chegadas.length ? <ul>{chegadas.map(a => <li key={a.id}><b>{a.nome}</b>{reservas[a.id]?.hospedes_chegam ? <em>{reservas[a.id].hospedes_chegam} hósp.</em> : null}<span className="tv-pill" style={{ background: chegada(a.x)[1] }}>{chegada(a.x)[0]}</span></li>)}</ul> : <p>Nenhuma.</p>}</section>
+          {chegadas.length ? porRes(chegadas).map(([r, l]) => (
+            <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
+              <ul>{l.map(a => <li key={a.id}><b>{a.nome}</b>{reservas[a.id]?.hospedes_chegam ? <em>{reservas[a.id].hospedes_chegam} hósp.</em> : null}<span className="tv-pill" style={{ background: chegada(a.x)[1] }}>{chegada(a.x)[0]}</span></li>)}</ul></div>
+          )) : <p>Nenhuma.</p>}</section>
         <section><h3>Amanhã</h3>
-          <p><b>Saídas:</b> {amanhaSai.length ? amanhaSai.map(nomeDe).join(', ') : 'nenhuma'}</p>
-          <p><b>Chegadas:</b> {amanhaChega.length ? amanhaChega.map(r => nomeDe(r.apto_id) + (r.hospedes_chegam ? ` (${r.hospedes_chegam})` : '')).join(', ') : 'nenhuma'}</p></section>
+          {residenciais.map(r => {
+            const daqui = (lst) => lst.map(aptoDe).filter(a => a && a.residencial === r).sort(ordemNum);
+            const sai = daqui(amanhaSai), chega = daqui(amanhaChega.map(x => x.apto_id));
+            return (
+              <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
+                <p><b>Saídas:</b> {sai.length ? sai.map(a => a.nome).join(', ') : 'nenhuma'}</p>
+                <p><b>Chegadas:</b> {chega.length ? chega.map(a => a.nome + (amanha[a.id]?.hospedes_chegam ? ` (${amanha[a.id].hospedes_chegam})` : '')).join(', ') : 'nenhuma'}</p></div>
+            );
+          })}</section>
         {abertos.length > 0 && <section><h3>Avisos abertos <span>{avisos.filter(v => !v.resolvido).length}</span></h3>
           <ul>{abertos.map(v => <li key={v.id} className="tv-aviso"><b>{v.onde}</b> {v.oque}</li>)}</ul></section>}
       </aside>
@@ -1103,6 +1121,10 @@ const CSS = `
 .tv-side ul{list-style:none;margin:0;padding:0}.tv-side li{display:flex;align-items:center;gap:.6vw;padding:.35vw 0;border-bottom:1px solid #223041}
 .tv-side li b{flex:1}.tv-side li em{color:var(--tmut);font-style:normal;font-size:.85em}
 .tv-side p{margin:.2vw 0;color:var(--tink)}
+.tv-sres+.tv-sres{margin-top:.6vw}
+.tv-sres h4{display:flex;align-items:center;gap:.45vw;margin:.3vw 0 .1vw;font-size:.85em;color:var(--tmut);text-transform:uppercase;letter-spacing:.04em}
+.tv-sres h4 i{width:.7em;height:.7em;border-radius:50%}
+@media (max-width:900px){.tv-sres+.tv-sres{margin-top:8px}.tv-sres h4{gap:6px}}
 .tv-pill{border-radius:99px;padding:.15em .6em;font-size:.75em;font-weight:800;color:#fff;white-space:nowrap}
 .tv-aviso{display:block!important;font-size:.9em}
 .tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
