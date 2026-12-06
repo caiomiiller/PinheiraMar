@@ -143,6 +143,42 @@ const diaPadrao = () => DIA_PADRAO.map(g => ({ ...g, itens: itensDe(g.itens) }))
 const nomesDia = (config) => (config.tarefas?.pessoas && typeof config.tarefas.pessoas === 'object' ? config.tarefas.pessoas : {});
 const tarefasDo = (dia, login) => [...new Set(dia.flatMap(g => g.itens.filter(x => vePara(x, login)).map(x => x.t)))];
 const fraseDe = (g) => g.texto || g.itens.map(x => x.t).join(', ');
+// cada pessoa tem uma cor (sempre a mesma, pela ordem alfabética do login)
+const CORES_PESSOA = ['#c2185b', '#2f6fd6', '#1f8a4c', '#c77700', '#7a4fd0', '#0b8a8a', '#b4531a', '#5b6b7a'];
+const corDe = (login, logins) => CORES_PESSOA[Math.max(0, [...logins].sort().indexOf(login)) % CORES_PESSOA.length];
+const iniciais = (nome) => String(nome || '?').trim().charAt(0).toUpperCase();
+// gestão: lista da equipe ativa [{ login, nome }] (null enquanto carrega)
+function useEquipeAtiva(ativo) {
+  const [pessoas, setPessoas] = useState(null);
+  useEffect(() => {
+    if (!ativo) return undefined;
+    let vivo = true;
+    equipeAPI({ acao: 'listar' })
+      .then(r => { if (vivo) setPessoas(r.ok ? r.pessoas.filter(p => p.ativo).map(p => ({ login: p.login, nome: p.nome })) : []); })
+      .catch(() => { if (vivo) setPessoas([]); });
+    return () => { vivo = false; };
+  }, [ativo]);
+  return pessoas;
+}
+// filtro por pessoa (gestão): Todas · Juliana · Tiago …
+function ChipsPessoas({ pessoas, valor, mudar, logins }) {
+  if (!pessoas || !pessoas.length) return null;
+  return (
+    <div className="sv-pchips" role="group" aria-label="Filtrar por pessoa">
+      <button className="sv-pchip" aria-pressed={!valor} onClick={() => mudar('')}>Todas</button>
+      {pessoas.map(p => (
+        <button key={p.login} className="sv-pchip" aria-pressed={valor === p.login} onClick={() => mudar(p.login)}
+          style={valor === p.login ? { background: corDe(p.login, logins), borderColor: corDe(p.login, logins), color: '#fff' } : undefined}>
+          <i style={{ background: corDe(p.login, logins) }}>{iniciais(p.nome)}</i>{p.nome}
+        </button>
+      ))}
+    </div>
+  );
+}
+const IcPessoa = () => <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6" /><path d="M19 3v4M17 5h4" /></svg>;
+const IcCima = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>;
+const IcBaixo = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>;
+const IcX = () => <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>;
 const horaBR = () => new Intl.DateTimeFormat('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
 const faixaAgora = (faixas, hhmm = horaBR()) => faixas.find(f => f.inicio <= hhmm && hhmm < f.fim) || null;
 const hh = (t) => t.replace(/^0/, '').replace(':00', 'h').replace(':', 'h');
@@ -502,6 +538,7 @@ function TarefasDia({ ctx }) {
   const { config, tarefas, tarefaFeita, gestao, quem, vistaDia, setVistaDia } = ctx;
   const [editar, setEditar] = useState(false);
   const [pessoa, setPessoa] = useState('');   // gestão: ver como esta pessoa ('' = todas)
+  const equipe = useEquipeAtiva(gestao);
   const [hora, setHora] = useState(horaBR);
   useEffect(() => { const t = setInterval(() => setHora(horaBR()), 30000); return () => clearInterval(t); }, []);
   const diaT = lerDia(config);
@@ -509,29 +546,26 @@ function TarefasDia({ ctx }) {
   const login = gestao ? (pessoa || null) : (quem.login || '');
   const todas = tarefasDo(diaT, login);
   const feitas = todas.filter(t => tarefas[t]?.feito).length;
-  if (editar && gestao) return <EditorDia ctx={ctx} fechar={() => setEditar(false)} />;
+  if (editar && gestao) return <EditorDia ctx={ctx} fechar={() => setEditar(false)} pessoa={pessoa} setPessoa={setPessoa} equipe={equipe} />;
 
   const atual = faixaAgora(diaT, hora);
   const proximo = atual ? null : diaT.find(g => g.inicio > hora) || null;
   const mostrar = vistaDia === 'dia' ? diaT : [atual || proximo].filter(Boolean);
   const vistos = new Set();   // a mesma tarefa só aparece uma vez no dia
-  const donos = [...new Set(diaT.flatMap(g => g.itens.flatMap(x => x.para)))];
-  const nomeDe = (l) => nomes[l] || l;
+  const nomesT = { ...nomes, ...Object.fromEntries((equipe || []).map(p => [p.login, p.nome])) };
+  const logins = Object.keys(nomesT);
+  const nomeDe = (l) => nomesT[l] || l;
   const minha = (x) => !gestao && x.para.includes(login);
 
   return (
     <>
       <div className="sv-head"><h2>Seu dia</h2><span className="sv-meta sv-ml">{feitas} de {todas.length} tarefas</span></div>
       {gestao && (
-        <div className="sv-ed-acoes sv-ed-abrir">
-          <button className="sv-sm" onClick={() => setEditar(true)}>Editar horários e tarefas</button>
-          {donos.length > 0 && (
-            <select value={pessoa} onChange={e => setPessoa(e.target.value)} aria-label="Ver as tarefas de">
-              <option value="">Todas as pessoas</option>
-              {donos.map(l => <option key={l} value={l}>Ver como {nomeDe(l)}</option>)}
-            </select>
-          )}
-        </div>
+        <>
+          <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>{pessoa ? `Editar tarefas de ${nomeDe(pessoa)}` : 'Editar horários e tarefas'}</button>
+          <ChipsPessoas pessoas={equipe} valor={pessoa} mudar={setPessoa} logins={logins} />
+          {pessoa && <p className="sv-meta">O que {nomeDe(pessoa)} vê: as tarefas dela/dele (com o nome) e as gerais.</p>}
+        </>
       )}
       <div className="sv-bar"><i style={{ width: `${todas.length ? (feitas / todas.length) * 100 : 0}%` }} /></div>
       <div className="sv-chips sv-vel sv-vista" role="group" aria-label="Mostrar">
@@ -563,7 +597,7 @@ function TarefasDia({ ctx }) {
                     <span className="sv-ck" />
                     <span>{x.t}
                       {minha(x) && <span className="sv-sua">Sua</span>}
-                      {gestao && x.para.length > 0 && <span className="sv-quem">{x.para.map(nomeDe).join(', ')}</span>}
+                      {gestao && x.para.length > 0 && <span className="sv-donos">{x.para.map(l => <span key={l} style={{ background: corDe(l, logins) }}>{nomeDe(l)}</span>)}</span>}
                       {r?.feito && r.por && <span className="sv-d">Feito por {r.por}</span>}
                     </span>
                   </button></li>
@@ -579,22 +613,24 @@ function TarefasDia({ ctx }) {
 }
 
 // a gestão monta os horários do dia, as tarefas de cada horário e quem faz cada uma
-function EditorDia({ ctx, fechar }) {
+function EditorDia({ ctx, fechar, pessoa, setPessoa, equipe }) {
   const { config, avisar } = ctx;
   const copia = (l) => l.map(g => ({ ...g, itens: g.itens.map(x => ({ t: x.t, para: [...x.para] })) }));
   const [grupos, setGrupos] = useState(() => copia(lerDia(config)));
   const [ocupado, setOcupado] = useState(false);
-  const [pessoas, setPessoas] = useState(null);   // equipe ativa: [{ login, nome }]
+  const pessoas = equipe;                          // equipe ativa: [{ login, nome }]
   const [aberto, setAberto] = useState('');       // "i-j" da tarefa com a escolha de pessoas aberta
-  useEffect(() => {
-    let vivo = true;
-    equipeAPI({ acao: 'listar' })
-      .then(r => { if (vivo) setPessoas(r.ok ? r.pessoas.filter(p => p.ativo).map(p => ({ login: p.login, nome: p.nome })) : []); })
-      .catch(() => { if (vivo) setPessoas([]); });
-    return () => { vivo = false; };
-  }, []);
   const nomes = { ...nomesDia(config), ...Object.fromEntries((pessoas || []).map(p => [p.login, p.nome])) };
   const ativos = new Set((pessoas || []).map(p => p.login));
+  const logins = Object.keys(nomes);
+  // com uma pessoa escolhida, o editor mostra só as tarefas dela e as novas já vão para ela
+  const visivel = (x) => !pessoa || x.para.includes(pessoa);
+  const mover = (i, j, d) => mudaI(i, l => {
+    const idx = l.map((x, k) => (visivel(x) ? k : -1)).filter(k => k >= 0);
+    const pos = idx.indexOf(j), alvo = idx[pos + d];
+    if (alvo === undefined) return l;
+    const n = [...l]; [n[j], n[alvo]] = [n[alvo], n[j]]; return n;
+  });
   const mudaG = (i, campo, v) => setGrupos(l => l.map((g, k) => (k === i ? { ...g, [campo]: v } : g)));
   const mudaI = (i, f) => setGrupos(l => l.map((g, k) => (k === i ? { ...g, itens: f(g.itens) } : g)));
   const mudaX = (i, j, f) => mudaI(i, l => l.map((x, k) => (k === j ? f(x) : x)));
@@ -628,7 +664,9 @@ function EditorDia({ ctx, fechar }) {
   return (
     <>
       <div className="sv-head"><h2>Editar Seu dia</h2><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
-      <p className="sv-meta">Cada horário tem uma frase curta (aparece no cartão "Agora" e na TV) e as tarefas desse horário, fora dos apartamentos. Em cada tarefa, escolha <b>Para</b>: todos ou pessoas da equipe. Ao salvar, muda na hora no celular de todos.</p>
+      <p className="sv-meta">Cada horário tem uma frase curta (aparece no cartão "Agora" e na TV) e as tarefas desse horário, fora dos apartamentos. O ícone <IcPessoa /> de cada tarefa escolhe para quem é (sem ninguém = todos). Ao salvar, muda na hora no celular de todos.</p>
+      <ChipsPessoas pessoas={pessoas} valor={pessoa} mudar={(v) => { setPessoa(v); setAberto(''); }} logins={logins} />
+      {pessoa && <p className="sv-meta sv-filtro-info">Mostrando só as tarefas de <b>{nomes[pessoa] || pessoa}</b>. As novas tarefas já vão para esta pessoa.</p>}
       {grupos.map((g, i) => (
         <div key={i} className="sv-card sv-ed-grupo">
           <div className="sv-ed-acoes">
@@ -639,33 +677,49 @@ function EditorDia({ ctx, fechar }) {
           </div>
           <input type="text" maxLength={140} value={g.texto} onChange={e => mudaG(i, 'texto', e.target.value)} aria-label={`Frase do horário ${i + 1}`} placeholder="Frase curta: o que se faz neste horário" />
           <span className="sv-l0">Tarefas deste horário</span>
-          {g.itens.map((x, j) => {
-            const k = `${i}-${j}`;
-            const semDono = x.para.length > 0 && pessoas !== null && x.para.every(l => !ativos.has(l));
-            return (
-              <div key={j} className="sv-ed-tar">
-                <div className="sv-ed-item">
-                  <input type="text" maxLength={80} value={x.t} onChange={e => mudaX(i, j, y => ({ ...y, t: e.target.value }))} aria-label={`Tarefa ${j + 1} do horário ${i + 1}`} placeholder="Ex.: Varrer a calçada" />
-                  <button className="sv-sm" onClick={() => mudaI(i, l => { const n = [...l]; if (j > 0) [n[j - 1], n[j]] = [n[j], n[j - 1]]; return n; })} disabled={j === 0} aria-label="Subir">↑</button>
-                  <button className="sv-sm sv-rm" onClick={() => mudaI(i, l => l.filter((_, z) => z !== j))} aria-label="Remover tarefa">✕</button>
-                </div>
-                <button className={'sv-para' + (semDono ? ' sv-para-alerta' : '')} aria-expanded={aberto === k} onClick={() => setAberto(a => (a === k ? '' : k))}>
-                  Para: <b>{x.para.length ? x.para.map(l => nomes[l] || l).join(', ') : 'Todos'}</b>{semDono && ' · sem responsável ativo'}
-                </button>
-                {aberto === k && (
-                  <div className="sv-para-op" role="group" aria-label={`Para quem é a tarefa ${j + 1}`}>
-                    <button className="sv-rapido" aria-pressed={!x.para.length} onClick={() => alterna(i, j, null)}>Todos</button>
-                    {(pessoas || []).map(p => <button key={p.login} className="sv-rapido" aria-pressed={x.para.includes(p.login)} onClick={() => alterna(i, j, p.login)}>{p.nome}</button>)}
-                    {pessoas === null && <span className="sv-meta">Carregando a equipe…</span>}
+          {(() => {
+            const vis = g.itens.map((x, j) => [x, j]).filter(([x]) => visivel(x));
+            if (!vis.length) return <p className="sv-meta">{pessoa ? 'Nenhuma tarefa desta pessoa neste horário.' : 'Sem tarefas neste horário.'}</p>;
+            return vis.map(([x, j], pos) => {
+              const k = `${i}-${j}`;
+              const semDono = x.para.length > 0 && pessoas !== null && x.para.every(l => !ativos.has(l));
+              return (
+                <div key={j} className="sv-ed-tar">
+                  <div className="sv-ed-item">
+                    <input type="text" maxLength={80} value={x.t} onChange={e => mudaX(i, j, y => ({ ...y, t: e.target.value }))} aria-label={`Tarefa do horário ${i + 1}`} placeholder="Ex.: Varrer a calçada" />
+                    <button className={'sv-ic sv-ic-p' + (semDono ? ' sv-ic-alerta' : '')} aria-expanded={aberto === k} onClick={() => setAberto(a2 => (a2 === k ? '' : k))}
+                      aria-label={`Para quem: ${x.para.length ? x.para.map(l => nomes[l] || l).join(', ') : 'todos'}`} title={x.para.length ? x.para.map(l => nomes[l] || l).join(', ') : 'Para todos'}>
+                      {x.para.length ? (
+                        <span className="sv-avs">{x.para.slice(0, 2).map(l => <i key={l} style={{ background: corDe(l, logins) }}>{iniciais(nomes[l] || l)}</i>)}{x.para.length > 2 && <i className="sv-av-mais">+{x.para.length - 2}</i>}</span>
+                      ) : <IcPessoa />}
+                    </button>
+                    <span className="sv-mov">
+                      <button className="sv-ic" onClick={() => mover(i, j, -1)} disabled={pos === 0} aria-label="Subir"><IcCima /></button>
+                      <button className="sv-ic" onClick={() => mover(i, j, 1)} disabled={pos === vis.length - 1} aria-label="Descer"><IcBaixo /></button>
+                    </span>
+                    <button className="sv-ic sv-rm" onClick={() => mudaI(i, l => l.filter((_, z) => z !== j))} aria-label="Remover tarefa"><IcX /></button>
                   </div>
-                )}
-              </div>
-            );
-          })}
-          <button className="sv-sm sv-ed-mais" onClick={() => mudaI(i, l => [...l, { t: '', para: [] }])} disabled={g.itens.length >= 25}>+ Tarefa</button>
+                  {semDono && <span className="sv-para-alerta">Sem responsável ativo: escolha outra pessoa ou deixe para todos.</span>}
+                  {aberto === k && (
+                    <div className="sv-para-op" role="group" aria-label="Para quem é esta tarefa">
+                      <button className="sv-pchip" aria-pressed={!x.para.length} onClick={() => alterna(i, j, null)}>Todos</button>
+                      {(pessoas || []).map(p => (
+                        <button key={p.login} className="sv-pchip" aria-pressed={x.para.includes(p.login)} onClick={() => alterna(i, j, p.login)}
+                          style={x.para.includes(p.login) ? { background: corDe(p.login, logins), borderColor: corDe(p.login, logins), color: '#fff' } : undefined}>
+                          <i style={{ background: corDe(p.login, logins) }}>{iniciais(p.nome)}</i>{p.nome}
+                        </button>
+                      ))}
+                      {pessoas === null && <span className="sv-meta">Carregando a equipe…</span>}
+                    </div>
+                  )}
+                </div>
+              );
+            });
+          })()}
+          <button className="sv-sm sv-ed-mais" onClick={() => mudaI(i, l => [...l, { t: '', para: pessoa ? [pessoa] : [] }])} disabled={g.itens.length >= 25}>{pessoa ? `+ Tarefa para ${nomes[pessoa] || pessoa}` : '+ Tarefa'}</button>
         </div>
       ))}
-      <button className="sv-sm" onClick={() => setGrupos(l => { const u = l[l.length - 1]; return [...l, { inicio: u ? u.fim : '08:00', fim: u ? '18:00' : '10:00', texto: '', itens: [{ t: '', para: [] }] }]; })} disabled={grupos.length >= 12}>+ Adicionar horário</button>
+      <button className="sv-sm" onClick={() => setGrupos(l => { const u = l[l.length - 1]; return [...l, { inicio: u ? u.fim : '08:00', fim: u ? '18:00' : '10:00', texto: '', itens: [{ t: '', para: pessoa ? [pessoa] : [] }] }]; })} disabled={grupos.length >= 12}>+ Adicionar horário</button>
       <p className="sv-meta">Se mudar o texto de uma tarefa já marcada hoje, ela volta a aparecer como não feita. Uma tarefa para várias pessoas conta como feita quando qualquer uma delas marca.</p>
       <div className="sv-ed-salvar">
         <button className="sv-big" onClick={salvar} disabled={ocupado}>{ocupado ? 'Salvando…' : 'Salvar'}</button>
@@ -1563,12 +1617,26 @@ const CSS = `
 .sv-ed-grupo{display:flex;flex-direction:column;gap:8px}
 .sv-ed-item{display:flex;gap:6px;align-items:center}.sv-ed-item input{flex:1;min-width:0}.sv-ed-item .sv-sm{margin-top:0;min-width:44px;padding:0 10px}
 .sv-ed-mais{align-self:flex-start}
-.sv-ed-tar{display:flex;flex-direction:column;gap:4px;padding-bottom:6px;border-bottom:1px dashed var(--line)}
-.sv-para{align-self:flex-start;border:0;background:none;color:var(--mut);font:inherit;font-size:14px;padding:4px 2px;min-height:36px;text-align:left}
-.sv-para b{color:var(--ink)}.sv-para-alerta,.sv-para-alerta b{color:#d1301b}
-.sv-para-op{display:flex;flex-wrap:wrap;gap:6px}.sv-para-op .sv-rapido{min-height:40px;padding:6px 12px;width:auto}
+.sv-ed-tar{display:flex;flex-direction:column;gap:6px;padding:4px 0 8px;border-bottom:1px dashed var(--line)}
+.sv-ed-item{display:flex;gap:6px;align-items:center}.sv-ed-item input{flex:1;min-width:0}
+.sv-ic{flex:none;width:44px;height:48px;display:grid;place-items:center;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:0}
+.sv-ic:disabled{opacity:.3}.sv-ic.sv-rm{color:#d1301b;width:40px}
+.sv-ed-item input{padding-left:10px;padding-right:8px}
+.sv-ic-p{width:48px}.sv-ic-p[aria-expanded=true]{border-color:var(--navy);border-width:2px}
+.sv-ic-alerta{border-color:#d1301b;border-width:2px}
+.sv-mov{flex:none;display:flex;flex-direction:column;gap:2px}.sv-mov .sv-ic{width:36px;height:23px;border-radius:7px}
+.sv-avs{display:flex}.sv-avs i,.sv-pchip i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;color:#fff;font-style:normal;font-weight:800;font-size:12px;border:2px solid var(--bg)}
+.sv-avs i+i{margin-left:-8px}.sv-av-mais{background:#5b6b7a}
+.sv-para-alerta{color:#d1301b;font-size:13px;font-weight:700}
+.sv-para-op{display:flex;flex-wrap:wrap;gap:6px}
+.sv-pchips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.sv-pchip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 12px 4px 6px;border:2px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-weight:800;font-size:14px}
+.sv-pchip:first-child:not(:has(i)){padding-left:12px}
+.sv-pchip[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.sv-pchip[aria-pressed=true] i{border-color:transparent}
+.sv-filtro-info{background:var(--card);border-radius:10px;padding:8px 10px}
+.sv-donos{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.sv-donos span{color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800}
 .sv-sua{display:inline-block;margin-left:8px;background:#0b8a8a;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;vertical-align:middle}
-.sv-quem{display:block;font-size:13px;color:#2f6fd6;font-weight:700}
+
 .sv-mais{width:52px;height:52px;border-radius:50%;border:0;background:var(--navy);color:var(--bg);font-size:32px;font-weight:600;line-height:1;display:grid;place-items:center;padding:0 0 3px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .sv-head-card{margin-bottom:6px}.sv-head-card h3{margin:0}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
