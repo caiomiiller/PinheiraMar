@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
-  gravarLimpeza, novoAviso, resolverAviso, gravarConfig, enviarFoto, linksFotos,
+  gravarLimpeza, novoAviso, resolverAviso, atribuirAviso, gravarConfig, enviarFoto, linksFotos,
   apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, carregarTarefas, marcarTarefa, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
@@ -476,6 +476,7 @@ function App({ quem, aoSair }) {
 
   const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
   const abertos = avisos.filter(a => !a.resolvido).length;
+  const meus = gestao ? 0 : avisos.filter(a => !a.resolvido && a.responsavel && a.responsavel === quem.login).length;   // avisos passados para esta pessoa
   const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['tarefas', 'Tarefas'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
   const tarefaFeita = useCallback(async (t, feito) => {
     setTarefas(m => ({ ...m, [t]: { ...(m[t] || {}), tarefa: t, feito, por: quem.nome } }));
@@ -512,6 +513,7 @@ function App({ quem, aoSair }) {
           <button key={k} aria-current={tab === k && !aptoAberto} onClick={() => { setTab(k); setAptoAberto(null); window.scrollTo(0, 0); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[k]}</svg>
             {t}{k === 'avisos' && abertos > 0 && <span className="sv-badge">{abertos}</span>}
+            {k === 'tarefas' && meus > 0 && <span className="sv-badge">{meus}</span>}
           </button>
         ))}
       </nav>
@@ -556,6 +558,8 @@ function TarefasDia({ ctx }) {
   const logins = Object.keys(nomesT);
   const nomeDe = (l) => nomesT[l] || l;
   const minha = (x) => !gestao && x.para.includes(login);
+  // avisos abertos com responsável: a pessoa vê os dela; a gestão vê todos (ou os da pessoa filtrada)
+  const avisosP = ctx.avisos.filter(v => !v.resolvido && v.responsavel && (login == null || v.responsavel === login));
 
   return (
     <>
@@ -572,6 +576,20 @@ function TarefasDia({ ctx }) {
         <button className="sv-chip" aria-pressed={vistaDia === 'agora'} onClick={() => setVistaDia('agora')}>Agora</button>
         <button className="sv-chip" aria-pressed={vistaDia === 'dia'} onClick={() => setVistaDia('dia')}>Dia todo</button>
       </div>
+      {avisosP.length > 0 && (
+        <div className="sv-card sv-bloco sv-bloco-avisos">
+          <div className="sv-bloco-top"><b className="sv-bloco-h">{gestao && !pessoa ? 'Avisos com responsável' : 'Avisos para resolver'}</b><span className="sv-bloco-tag sv-tag-aviso">{avisosP.length}</span></div>
+          <ul className="sv-kit">{avisosP.map(v => (
+            <li key={v.id}><button aria-pressed={false} onClick={() => resolverAviso(v.id).then(() => { ctx.recarregar({ avisos: true }); ctx.avisar('Aviso resolvido. Obrigado!'); }).catch(() => ctx.avisar('Não foi possível salvar'))}>
+              <span className="sv-ck" />
+              <span><b>{v.onde}</b> · {v.oque}
+                {gestao && <span className="sv-donos"><span style={{ background: corDe(v.responsavel, logins.length ? logins : [v.responsavel]) }}>{v.responsavel_nome || v.responsavel}</span></span>}
+                <span className="sv-d">Toque quando estiver resolvido</span>
+              </span>
+            </button></li>
+          ))}</ul>
+        </div>
+      )}
       {mostrar.length === 0 && (
         <div className="sv-card"><b>Fora do horário de trabalho.</b>
           <p className="sv-meta">Toque em <b>Dia todo</b> para ver os horários e as tarefas.</p></div>
@@ -1070,7 +1088,17 @@ function Visualizador({ titulo, fotos, inicio, fechar, acoes }) {
 
 /* ───────────── Avisos ───────────── */
 function Avisos({ ctx }) {
-  const { avisos, dia, avisar, recarregar } = ctx;
+  const { avisos, dia, avisar, recarregar, gestao, quem } = ctx;
+  const equipe = useEquipeAtiva(gestao);
+  const [passar, setPassar] = useState(null);   // id do aviso com a escolha de pessoa aberta
+  const logins = (equipe || []).map(p => p.login);
+  const atribuir = async (v, p) => {
+    try {
+      await atribuirAviso(v.id, p?.login || null, p?.nome);
+      setPassar(null); recarregar({ avisos: true });
+      avisar(p ? `${p.nome} é responsável por este aviso` : 'Aviso sem responsável');
+    } catch { avisar('Não foi possível salvar. Rodou o script 10 no Supabase?'); }
+  };
   const [onde, setOnde] = useState('');
   const [oque, setOque] = useState('');
   const [foto, setFoto] = useState(null);      // { caminho }
@@ -1128,7 +1156,33 @@ function Avisos({ ctx }) {
           {v.foto && links[v.foto] && <img src={links[v.foto]} alt="Foto do aviso" />}
           {v.foto && !links[v.foto] && <p className="sv-meta">Foto apagada (mais de {DIAS_FOTOS} dias).</p>}
           <p className="sv-meta">{v.por} · {quando(v.criado_em)}{v.resolvido ? ` · resolvido${v.resolvido_por ? ' por ' + v.resolvido_por : ''}` : ''}</p>
-          {!v.resolvido && <button className="sv-sm" onClick={() => resolverAviso(v.id).then(() => recarregar({ avisos: true })).catch(() => avisar('Não foi possível salvar'))}>Marcar como resolvido</button>}
+          {v.responsavel && (
+            <p className="sv-resp">
+              <i style={{ background: corDe(v.responsavel, logins.length ? logins : [v.responsavel]) }}>{iniciais(v.responsavel_nome || v.responsavel)}</i>
+              {!gestao && v.responsavel === quem.login ? <b>Para você resolver</b> : <span>Responsável: <b>{v.responsavel_nome || v.responsavel}</b></span>}
+            </p>
+          )}
+          {!v.resolvido && (
+            <div className="sv-ed-acoes">
+              <button className="sv-sm" onClick={() => resolverAviso(v.id).then(() => recarregar({ avisos: true })).catch(() => avisar('Não foi possível salvar'))}>Marcar como resolvido</button>
+              {gestao && <button className="sv-sm sv-passar" aria-expanded={passar === v.id} onClick={() => setPassar(x => (x === v.id ? null : v.id))}>
+                <IcPessoa /> {v.responsavel ? 'Trocar responsável' : 'Passar para alguém'}
+              </button>}
+            </div>
+          )}
+          {gestao && passar === v.id && (
+            <div className="sv-para-op sv-passar-op" role="group" aria-label="Quem vai resolver">
+              {(equipe || []).map(p => (
+                <button key={p.login} className="sv-pchip" aria-pressed={v.responsavel === p.login} onClick={() => atribuir(v, p)}
+                  style={v.responsavel === p.login ? { background: corDe(p.login, logins), borderColor: corDe(p.login, logins), color: '#fff' } : undefined}>
+                  <i style={{ background: corDe(p.login, logins) }}>{iniciais(p.nome)}</i>{p.nome}
+                </button>
+              ))}
+              {v.responsavel && <button className="sv-pchip" onClick={() => atribuir(v, null)}>Ninguém</button>}
+              {equipe === null && <span className="sv-meta">Carregando a equipe…</span>}
+              {equipe && !equipe.length && <span className="sv-meta">Nenhuma pessoa ativa na equipe.</span>}
+            </div>
+          )}
         </div>
       ))}
     </>
@@ -1633,6 +1687,11 @@ const CSS = `
 .sv-pchip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 12px 4px 6px;border:2px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-weight:800;font-size:14px}
 .sv-pchip:first-child:not(:has(i)){padding-left:12px}
 .sv-pchip[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.sv-pchip[aria-pressed=true] i{border-color:transparent}
+.sv-resp{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:14px}
+.sv-resp i,.sv-passar-op i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-style:normal;font-weight:800;font-size:12px}
+.sv-passar{display:inline-flex;align-items:center;gap:6px}
+.sv-passar-op{margin-top:8px}
+.sv-bloco-avisos{border:2px solid #d1301b}.sv-tag-aviso{background:#d1301b}
 .sv-filtro-info{background:var(--card);border-radius:10px;padding:8px 10px}
 .sv-donos{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.sv-donos span{color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800}
 .sv-sua{display:inline-block;margin-left:8px;background:#0b8a8a;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800;vertical-align:middle}

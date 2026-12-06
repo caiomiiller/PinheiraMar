@@ -216,6 +216,19 @@ export async function resolverAviso(id) {
   if (error) throw error;
 }
 
+// gestão: passa um aviso para uma pessoa da equipe (login null = ninguém)
+export async function atribuirAviso(id, login, nome) {
+  const campos = { responsavel: login || null, responsavel_nome: login ? String(nome || login).slice(0, 40) : null };
+  if (MODO_DEMO) {
+    const a = demo.avisos.find(x => x.id === id);
+    if (a) Object.assign(a, campos, { atribuido_em: login ? new Date().toISOString() : null });
+    avisarDemo('limpeza_avisos');
+    return;
+  }
+  const { error } = await (await sb()).from('limpeza_avisos').update(campos).eq('id', id);
+  if (error) throw error;
+}
+
 export async function gravarConfig(chave, valor) {
   if (MODO_DEMO) { demo.config[chave] = valor; avisarDemo('limpeza_config'); return; }
   const { error } = await (await sb()).from('limpeza_config').upsert({ chave, valor, atualizado_em: new Date().toISOString() });
