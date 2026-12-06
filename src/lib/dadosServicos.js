@@ -39,12 +39,12 @@ export const nomeParaLogin = (nome) => String(nome || '')
 /* ───────────── demonstração ───────────── */
 // guardado neste navegador (só na demonstração) para sobreviver a recarregar
 const CHAVE_DEMO = 'pm_servicos_demo';
-const demo = { sessao: null, linhas: {}, avisos: [], config: {}, fotos: {}, ouvintes: new Set() };
+const demo = { sessao: null, linhas: {}, avisos: [], config: {}, tarefas: {}, fotos: {}, ouvintes: new Set() };
 if (MODO_DEMO) {
   try { Object.assign(demo, JSON.parse(localStorage.getItem(CHAVE_DEMO) || '{}')); } catch { /* ignora */ }
 }
 const avisarDemo = (tabela) => {
-  try { const { sessao, linhas, avisos, config } = demo; localStorage.setItem(CHAVE_DEMO, JSON.stringify({ sessao, linhas, avisos, config })); } catch { /* ignora */ }
+  try { const { sessao, linhas, avisos, config, tarefas } = demo; localStorage.setItem(CHAVE_DEMO, JSON.stringify({ sessao, linhas, avisos, config, tarefas })); } catch { /* ignora */ }
   demo.ouvintes.forEach(cb => cb(tabela));
 };
 
@@ -221,6 +221,27 @@ export async function gravarConfig(chave, valor) {
   if (error) throw error;
 }
 
+/* ───────────── tarefas do dia (áreas comuns, lavanderia…) ───────────── */
+// { [tarefa]: { feito, por, em } } — tarefa = o texto da tarefa
+export async function carregarTarefas(dia) {
+  if (MODO_DEMO) return { ...(demo.tarefas[dia] || {}) };
+  const { data, error } = await (await sb()).from('limpeza_tarefas').select('tarefa, feito, por, em').eq('dia', dia);
+  if (error) throw error;
+  return Object.fromEntries((data || []).map(l => [l.tarefa, l]));
+}
+
+export async function marcarTarefa(dia, tarefa, feito) {
+  if (MODO_DEMO) {
+    const t = demo.tarefas[dia] || (demo.tarefas[dia] = {});
+    t[tarefa] = { tarefa, feito, por: demo.sessao?.user?.email?.split('@')[0] || 'Gestão', em: new Date().toISOString() };
+    avisarDemo('limpeza_tarefas');
+    return;
+  }
+  // tabela sem regra de bloqueio na criação: aqui o upsert é seguro
+  const { error } = await (await sb()).from('limpeza_tarefas').upsert({ dia, tarefa, feito }, { onConflict: 'dia,tarefa' });
+  if (error) throw error;
+}
+
 /* ───────────── fotos (bucket privado, links assinados) ───────────── */
 export async function enviarFoto(caminho, blob) {
   if (MODO_DEMO) { demo.fotos[caminho] = URL.createObjectURL(blob); return caminho; }
@@ -314,7 +335,7 @@ export async function ouvirMudancas(cb) {
   if (MODO_DEMO) { demo.ouvintes.add(cb); return () => demo.ouvintes.delete(cb); }
   const c = await sb();
   const canal = c.channel('servicos-' + Math.random().toString(36).slice(2));
-  for (const t of ['limpeza', 'limpeza_avisos', 'limpeza_config']) {
+  for (const t of ['limpeza', 'limpeza_avisos', 'limpeza_config', 'limpeza_tarefas']) {
     canal.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => cb(t));
   }
   canal.subscribe();

@@ -31,7 +31,8 @@
 -- Pode correr mais de uma vez. Corre numa transação: se algo falhar, nada
 -- muda. Para desfazer: supabase/06-servicos-desfazer.sql
 --
--- DEPOIS DE CORRER: correr também 07-servicos-ajustes.sql e 08-servicos-guia.sql.
+-- DEPOIS DE CORRER: correr também 07-servicos-ajustes.sql, 08-servicos-guia.sql e
+-- 09-servicos-tarefas-sinal.sql.
 -- A equipe gere-se no próprio app: ?servicos → aba "Equipe" (só a gestão):
 -- adicionar pessoa (nome + PIN de 6 números), trocar PIN, ativar/desativar.
 -- Por baixo, cada pessoa é um utilizador do Supabase Auth com e-mail

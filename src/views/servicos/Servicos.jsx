@@ -16,7 +16,7 @@ import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
   gravarLimpeza, novoAviso, resolverAviso, gravarConfig, enviarFoto, linksFotos,
-  apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, DIAS_FOTOS,
+  apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, carregarTarefas, marcarTarefa, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
 
@@ -52,31 +52,32 @@ const ST = {
 };
 const stTexto = (x) => (x.status === 'limpando' && x.tipo === 'vistoria' ? 'Vistoriando' : ST[x.status].t);
 
+// [título, o que fazer, cor, atenção] — "atenção" é o cuidado que mais evita retrabalho
 const PASSOS = [
-  ['Ver o apartamento', 'Olhar tudo. Objeto esquecido vai para a caixa de achados.', '#5b6b7a'],
-  ['Lixo e roupa suja', 'No saco do apartamento. O saco fica na porta.', '#5b6b7a'],
-  ['Cama com roupa limpa', 'Usar o jogo reserva. Esticar bem.', '#2f6fd6'],
-  ['Pó de cima para baixo', 'Espelhos, móveis e superfícies. Pano azul.', '#2f6fd6'],
-  ['Banheiro', 'Encher o balde na pia. Vaso, pia, box, toalhas, reposição. Pano vermelho.', '#d1301b'],
-  ['Cozinha', 'Pia, fogão, bancada, geladeira, mesa. Pano verde.', '#1f8a4c'],
-  ['Chão por último', 'Varrer, depois pano do fundo para a porta. Pano amarelo.', '#c99400'],
-  ['Conferir e fechar', 'Cama, toalhas, cheiro, organização. Tirar as 4 fotos.', '#16324f'],
+  ['Ver o apartamento', 'Olhar tudo. Anotar objeto esquecido ou dano.', '#5b6b7a', 'Objeto esquecido vai para a caixa de achados.'],
+  ['Lixo e roupa suja', 'Recolher no saco do apartamento. Deixar o saco na porta.', '#5b6b7a', 'Não descer ainda. Os sacos descem no fim do andar.'],
+  ['Cama com roupa limpa', 'Tirar a roupa usada. Colocar o jogo limpo. Esticar e arrumar.', '#2f6fd6', 'A roupa limpa vem do jogo reserva.'],
+  ['Pó de cima para baixo', 'Espelhos, móveis e superfícies.', '#2f6fd6', 'Pano azul.'],
+  ['Banheiro', 'Encher o balde na pia. Vaso, pia e espelho, box, depois toalhas e reposição.', '#d1301b', 'Pano vermelho. Ralo sem cabelo.'],
+  ['Cozinha', 'Pia, torneira, fogão, bancada, geladeira e mesa.', '#1f8a4c', 'Pano verde. Louças guardadas.'],
+  ['Chão por último', 'Varrer ou aspirar. Passar pano do fundo para a porta.', '#c99400', 'Pano amarelo. O chão é sempre o último.'],
+  ['Conferir e fechar', 'Ver cama, toalhas, cheiro e organização. Tirar as 4 fotos.', '#16324f', 'Só feche depois das fotos.'],
 ];
 const PASSOS_V = [
-  ['Entrar e arejar', 'Abrir janelas. Sentir o cheiro. Ver se há mofo ou umidade.', '#5b6b7a'],
-  ['Poeira e insetos', 'Passar o dedo em móveis e prateleiras. Olhar cantos, janelas e ralos.', '#2f6fd6'],
-  ['Camas', 'Roupa limpa e esticada. Sem manchas ou cabelos.', '#2f6fd6'],
-  ['Banheiro', 'Vaso, pia e box limpos. Dar descarga e abrir torneiras. Papel e sabonete repostos.', '#d1301b'],
-  ['Cozinha', 'Geladeira vazia e limpa. Pia seca. Louças guardadas.', '#1f8a4c'],
-  ['Funcionamento', 'Luzes, ar-condicionado, TV e controles. Chuveiro esquenta.', '#c99400'],
-  ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Tirar as 4 fotos.', '#16324f'],
+  ['Entrar e arejar', 'Abrir janelas. Sentir o cheiro. Ver se há mofo ou umidade.', '#5b6b7a', 'Mofo ou umidade? Avise a gestão.'],
+  ['Poeira e insetos', 'Passar o dedo em móveis e prateleiras. Olhar cantos, janelas e ralos.', '#2f6fd6', ''],
+  ['Camas', 'Roupa limpa e esticada. Sem manchas ou cabelos.', '#2f6fd6', ''],
+  ['Banheiro', 'Vaso, pia e box limpos. Dar descarga e abrir torneiras. Papel e sabonete repostos.', '#d1301b', ''],
+  ['Cozinha', 'Geladeira vazia e limpa. Pia seca. Louças guardadas.', '#1f8a4c', ''],
+  ['Funcionamento', 'Luzes, ar-condicionado, TV e controles. Chuveiro esquenta.', '#c99400', 'Algo não funciona? Use o botão "Algo quebrou".'],
+  ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Tirar as 4 fotos.', '#16324f', ''],
 ];
 // Passo a passo da limpeza e da vistoria: a gestão edita no Guia (guardado em
 // limpeza_config 'passos' e 'vistoria'); sem edição, valem os de cima.
 const P_PADRAO = { limpeza: PASSOS, vistoria: PASSOS_V };
 const lerPassos = (v, padrao) => {
   const l = Array.isArray(v?.itens) ? v.itens.filter(i => i && String(i.titulo || '').trim()) : [];
-  return l.length ? l.map(i => [String(i.titulo).trim(), String(i.texto || '').trim(), i.cor || '#5b6b7a']) : padrao;
+  return l.length ? l.map(i => [String(i.titulo).trim(), String(i.texto || '').trim(), i.cor || '#5b6b7a', String(i.atencao || '').trim()]) : padrao;
 };
 const passosConfig = (config) => ({ limpeza: lerPassos(config.passos, PASSOS), vistoria: lerPassos(config.vistoria, PASSOS_V) });
 const passosDe = (x, P = P_PADRAO) => (x.tipo === 'vistoria' ? P.vistoria : P.limpeza);
@@ -87,12 +88,51 @@ const GUIA_PADRAO = [
   { titulo: 'Cor de cada pano', linhas: ['Vermelho · banheiro', 'Azul · quarto', 'Verde · cozinha', 'Amarelo · chão'] },
   { titulo: 'Regras de ouro', linhas: ['Sempre a mesma ordem. O passo a passo manda.', 'Começar pelo andar mais alto.', 'Nunca misturar produtos. Frasco sem rótulo não se usa.', 'Balde sobe vazio e enche na pia do apartamento.', 'Sacos de lixo e roupa ficam na porta e descem no fim do andar.', 'Objeto esquecido vai para a caixa de achados.', 'Corrimão sempre. Calçado antiderrapante e luvas.', 'Pronto só depois das 4 fotos aprovadas.'] },
   { titulo: 'Sentiu dor, tontura ou caiu?', linhas: ['Pare na hora e avise a gestão. Ninguém fica sem atendimento.'] },
+  { titulo: 'Quem procurar', linhas: ['Dúvida no passo a passo: gestão.', 'Material acabando: botão "Material acabando" no apartamento.', 'Algo quebrou ou manchou: botão no apartamento, com foto.', 'Dor, tontura ou queda: pare e avise a gestão na hora.'] },
+  { titulo: 'Por que o chão é por último?', linhas: ['A poeira cai de cima. Se limpar o chão antes, ele suja de novo.'] },
   { titulo: 'Adicionar à tela do celular', linhas: ['No Chrome: menu ⋮ → "Adicionar à tela inicial".', 'No iPhone: botão compartilhar → "Adicionar à Tela de Início".', 'O app abre direto, sem digitar o endereço.'] },
 ];
 const lerGuia = (v) => {
   const l = Array.isArray(v?.topicos) ? v.topicos.filter(t => t && String(t.titulo || '').trim()) : [];
   return l.length ? l.map(t => ({ titulo: String(t.titulo).trim(), linhas: (Array.isArray(t.linhas) ? t.linhas : []).map(String).filter(x => x.trim()) })) : GUIA_PADRAO;
 };
+// tarefas do dia (fora dos apartamentos) — a gestão edita no Guia
+const TAREFAS_PADRAO = [
+  'Reunião da manhã (5 minutos)', 'Corredores e escadas', 'Recepção', 'Área externa e lixeiras',
+  'Lavanderia do dia anterior', 'Roupa reserva pronta para os check-ins', 'Materiais devolvidos e guardados',
+];
+const lerTarefas = (v) => (Array.isArray(v?.itens) && v.itens.length ? v.itens.map(x => String(x).trim()).filter(Boolean) : TAREFAS_PADRAO);
+// cartão "Agora": o que fazer em cada horário — a gestão edita no Guia
+const AGORA_PADRAO = [
+  { inicio: '08:00', fim: '10:00', texto: 'Preparar o kit. Lavanderia do dia anterior e áreas comuns.' },
+  { inicio: '10:00', fim: '14:00', texto: 'Hóspedes saem. Trocar os apartamentos, começando pelo andar mais alto.' },
+  { inicio: '14:00', fim: '17:00', texto: 'Lavanderia, reposição e preparar o dia seguinte.' },
+];
+const lerAgora = (v) => {
+  const l = Array.isArray(v?.faixas) ? v.faixas.filter(f => /^\d{2}:\d{2}$/.test(f?.inicio) && /^\d{2}:\d{2}$/.test(f?.fim) && String(f?.texto || '').trim()) : [];
+  return l.length ? l : AGORA_PADRAO;
+};
+const horaBR = () => new Intl.DateTimeFormat('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+const faixaAgora = (faixas, hhmm = horaBR()) => faixas.find(f => f.inicio <= hhmm && hhmm < f.fim) || null;
+const hh = (t) => t.replace(/^0/, '').replace(':00', 'h').replace(':', 'h');
+// ler em voz alta (voz do próprio celular, em português)
+const podeFalar = typeof window !== 'undefined' && 'speechSynthesis' in window;
+function falar(texto) {
+  try {
+    const s = window.speechSynthesis;
+    s.cancel();
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = 'pt-BR'; u.rate = 0.95;
+    const v = s.getVoices().find(x => /pt[-_]BR/i.test(x.lang));
+    if (v) u.voice = v;
+    s.speak(u);
+  } catch { /* sem voz neste aparelho */ }
+}
+const Alto = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M4 9v6h4l5 4V5L8 9z" /><path d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" />
+  </svg>
+);
 const lerKit = (v) => (Array.isArray(v?.itens) && v.itens.length ? v.itens.map(String) : KIT_PADRAO);
 const FOTOS = ['Quarto (cama)', 'Banheiro', 'Cozinha', 'Chão'];
 const KIT_PADRAO = [
@@ -269,6 +309,7 @@ function App({ quem, aoSair }) {
   const [aptos, setAptos] = useState([]);
   const [reservas, setReservas] = useState({});
   const [amanha, setAmanha] = useState({});
+  const [tarefas, setTarefas] = useState({});
   const tv = useMemo(modoTV, []);
   const [linhas, setLinhas] = useState({});
   const [avisos, setAvisos] = useState([]);
@@ -296,6 +337,7 @@ function App({ quem, aoSair }) {
       if (o.tudo || o.limpeza) tarefas.push(carregarLimpeza(d).then(setLinhas));
       if (o.tudo || o.avisos) tarefas.push(carregarAvisos().then(setAvisos));
       if (o.tudo || o.config) tarefas.push(carregarConfig().then(setConfig));
+      if (o.tudo || o.tarefas) tarefas.push(carregarTarefas(d).then(setTarefas));
       await Promise.all(tarefas);
       setErroRede(false);
     } catch (e) {
@@ -310,7 +352,9 @@ function App({ quem, aoSair }) {
   // tempo real: outra pessoa gravou
   useEffect(() => {
     let parar = () => {};
-    ouvirMudancas(t => recarregar({ limpeza: t === 'limpeza', avisos: t === 'limpeza_avisos', config: t === 'limpeza_config' }))
+    // limpeza_config também traz o sinal "as reservas mudaram" (gatilho em app_state,
+    // supabase/09): aí busca de novo o resumo do dia — check-out marcado no painel
+    ouvirMudancas(t => recarregar({ limpeza: t === 'limpeza', avisos: t === 'limpeza_avisos', config: t === 'limpeza_config', reservas: t === 'limpeza_config', tarefas: t === 'limpeza_tarefas' }))
       .then(f => { parar = f; });
     return () => parar();
   }, [recarregar]);
@@ -321,9 +365,9 @@ function App({ quem, aoSair }) {
     const passo = () => {
       const h = hojeBR();
       if (h !== dia) { setDia(h); return; }
-      recarregar({ reservas: true });
+      recarregar({ reservas: true, tarefas: true });
     };
-    const id = setInterval(passo, 60000);
+    const id = setInterval(passo, 30000);
     const aoVoltar = () => { if (document.visibilityState === 'visible') { passo(); recarregar({ limpeza: true, avisos: true }); } };
     document.addEventListener('visibilitychange', aoVoltar);
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', aoVoltar); };
@@ -357,7 +401,11 @@ function App({ quem, aoSair }) {
   const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
   const abertos = avisos.filter(a => !a.resolvido).length;
   const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
-  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha, P };
+  const tarefaFeita = useCallback(async (t, feito) => {
+    setTarefas(m => ({ ...m, [t]: { ...(m[t] || {}), tarefa: t, feito, por: quem.nome } }));
+    try { await marcarTarefa(dia, t, feito); } catch { avisar('Não foi possível salvar. Tente de novo.'); recarregar({ tarefas: true }); }
+  }, [dia, quem.nome, avisar, recarregar]);
+  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha, P, tarefas, tarefaFeita };
 
   if (tv) return carregado ? <PainelTV ctx={ctx} erroRede={erroRede} /> : <p className="sv-carregando">Carregando…</p>;
 
@@ -394,6 +442,90 @@ function App({ quem, aoSair }) {
   );
 }
 
+/* ───────────── cartão "Agora" e tarefas do dia ───────────── */
+function CartaoAgora({ config }) {
+  const [hora, setHora] = useState(horaBR);
+  useEffect(() => { const t = setInterval(() => setHora(horaBR()), 30000); return () => clearInterval(t); }, []);
+  const f = faixaAgora(lerAgora(config.agora), hora);
+  if (!f) return null;
+  return (
+    <div className="sv-card sv-agora">
+      <div><b>Agora · {hh(f.inicio)} às {hh(f.fim)}</b><span>{f.texto}</span></div>
+      {podeFalar && <button className="sv-ouvir" onClick={() => falar(`Agora: ${f.texto}`)} aria-label="Ouvir"><Alto /></button>}
+    </div>
+  );
+}
+
+function TarefasDia({ ctx }) {
+  const { config, tarefas, tarefaFeita } = ctx;
+  const [aberto, setAberto] = useState(false);
+  const lista = lerTarefas(config.tarefas);
+  const feitas = lista.filter(t => tarefas[t]?.feito).length;
+  return (
+    <div className="sv-card">
+      <button className="sv-kitbtn" aria-expanded={aberto} onClick={() => setAberto(v => !v)}>
+        <span>Tarefas do dia</span><span className="sv-meta">{feitas} de {lista.length}</span><span className="sv-seta">{aberto ? '▲' : '▼'}</span>
+      </button>
+      {aberto && (
+        <>
+          <div className="sv-bar"><i style={{ width: `${(feitas / lista.length) * 100}%` }} /></div>
+          <ul className="sv-kit">{lista.map(t => {
+            const r = tarefas[t];
+            return (
+              <li key={t}><button aria-pressed={!!r?.feito} onClick={() => tarefaFeita(t, !r?.feito)}>
+                <span className="sv-ck" /><span>{t}{r?.feito && r.por && <span className="sv-d">{r.por}</span>}</span>
+              </button></li>
+            );
+          })}</ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+// avisos de um toque, dentro do apartamento (o "onde" já vai preenchido)
+const AVISOS_RAPIDOS = [['Objeto esquecido', 'Achei objeto esquecido'], ['Algo quebrou ou manchou', 'Algo quebrou ou manchou'], ['Material acabando', 'Material acabando']];
+function AvisoRapido({ onde, dia, avisar, recarregar }) {
+  const [tipo, setTipo] = useState(null);
+  const [detalhe, setDetalhe] = useState('');
+  const [foto, setFoto] = useState(null);
+  const [ocupado, setOcupado] = useState(false);
+  const links = useLinks([foto]);
+  const aoFoto = async (file) => {
+    if (!file) return;
+    setOcupado(true);
+    try { setFoto(await enviarFoto(`${dia}/aviso/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, await reduzirFoto(file))); }
+    catch { avisar('A foto não foi enviada. Tente de novo.'); } finally { setOcupado(false); }
+  };
+  const enviar = async () => {
+    setOcupado(true);
+    try {
+      await novoAviso({ onde: onde.slice(0, 80), oque: (tipo + (detalhe.trim() ? ': ' + detalhe.trim() : '')).slice(0, 400), foto });
+      avisar('Aviso enviado'); setTipo(null); setDetalhe(''); setFoto(null); recarregar({ avisos: true });
+    } catch { avisar('Não foi possível enviar. Tente de novo.'); } finally { setOcupado(false); }
+  };
+  return (
+    <div className="sv-card">
+      <h3>Algo errado aqui?</h3>
+      {!tipo ? (
+        <div className="sv-rapidos">{AVISOS_RAPIDOS.map(([rot, txt]) => <button key={rot} className="sv-rapido" onClick={() => setTipo(txt)}>{rot}</button>)}</div>
+      ) : (
+        <>
+          <p className="sv-p0"><b>{tipo}</b> · {onde}</p>
+          <div className={'sv-foto sv-foto-larga' + (foto ? ' sv-tem' : '')}>
+            {foto && links[foto] && <img src={links[foto]} alt="" />}
+            <span>{ocupado && !foto ? 'Enviando…' : foto ? '✓ Foto pronta' : 'Tocar para tirar a foto'}</span>
+            <input type="file" accept="image/*" capture="environment" disabled={ocupado} aria-label="Foto do aviso" onChange={e => { aoFoto(e.target.files[0]); e.target.value = ''; }} />
+          </div>
+          <input type="text" className="sv-mt" maxLength={200} value={detalhe} onChange={e => setDetalhe(e.target.value)} placeholder="Detalhe, se quiser (ex.: óculos na gaveta)" aria-label="Detalhe" />
+          <button className="sv-big sv-r" disabled={ocupado} onClick={enviar}>Enviar aviso</button>
+          <button className="sv-link" onClick={() => { setTipo(null); setDetalhe(''); setFoto(null); }}>Cancelar</button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ───────────── Hoje ───────────── */
 function Hoje({ ctx }) {
   const { gestao, aptos, est, salvar, abrir, config } = ctx;
@@ -410,6 +542,7 @@ function Hoje({ ctx }) {
   return (
     <>
       {recado && <div className="sv-card sv-recado"><b>Recado da gestão</b>{recado}</div>}
+      <CartaoAgora config={config} />
       <div className="sv-counts">
         {[['sujo', ['sujo'], 'Esperando saída'], ['liberado', ['liberado', 'vistoria'], 'Pode começar'], ['limpando', ['limpando', 'ajustar'], 'Fazendo'], ['fotos', ['fotos'], 'Para aprovar'], ['pronto', ['pronto'], 'Prontos']]
           .map(([k, s, t]) => <div key={k} style={{ background: ST[k].c }}><b>{n(...s)}</b><span>{t}</span></div>)}
@@ -438,6 +571,8 @@ function Hoje({ ctx }) {
           </div>
         );
       })()}
+
+      <TarefasDia ctx={ctx} />
 
       <div className="sv-chips">
         {[['todos', 'Todos'], ...residenciais.map(r => [r, resInfo(r).n])].map(([k, t]) => (
@@ -591,11 +726,16 @@ function Apartamento({ ctx, id, voltar }) {
                 <>
                   <h3 className="sv-h3">{vist ? 'Passo a passo da vistoria' : 'Passo a passo'}</h3>
                   <div className="sv-bar"><i style={{ width: `${(feitos / P.length) * 100}%` }} /></div>
-                  <ol className="sv-passos">{P.map(([t, d, c], i) => (
-                    <li key={i}><button aria-pressed={!!x.passos[i]} disabled={!ed} onClick={() => { const p = [...x.passos]; p[i] = p[i] ? 0 : 1; salvar(id, { passos: p }); }}>
-                      <span className="sv-num" style={{ background: c }}>{i + 1}</span><span><span className="sv-t">{t}</span><span className="sv-d">{d}</span></span>
-                    </button></li>
+                  <ol className="sv-passos">{P.map(([t, d, c, at], i) => (
+                    <li key={i}>
+                      <button aria-pressed={!!x.passos[i]} disabled={!ed} onClick={() => { const p = [...x.passos]; p[i] = p[i] ? 0 : 1; salvar(id, { passos: p }); }}>
+                        <span className="sv-num" style={{ background: c }}>{i + 1}</span>
+                        <span><span className="sv-t">{t}</span><span className="sv-d">{d}</span>{at && <span className="sv-at">⚠ {at}</span>}</span>
+                      </button>
+                      {podeFalar && <button className="sv-ouvir" onClick={() => falar(`Passo ${i + 1}. ${t}. ${d}${at ? '. Atenção: ' + at : ''}`)} aria-label={`Ouvir o passo ${i + 1}`}><Alto /></button>}
+                    </li>
                   ))}</ol>
+                  {ed && <AvisoRapido onde={`${a.nome} / ${resInfo(a.residencial).n}`} dia={dia} avisar={avisar} recarregar={ctx.recarregar} />}
                   {ed && vist && <button className="sv-big sv-l" onClick={() => salvar(id, { tipo: 'limpeza', passos: Array(ctx.P.limpeza.length).fill(0) }, 'Agora é limpeza completa')}>Encontrei sujeira: fazer limpeza completa</button>}
 
                   <h3 className="sv-h3">As 4 fotos finais</h3>
@@ -726,6 +866,9 @@ function Avisos({ ctx }) {
         <label htmlFor="sv-onde">Onde</label>
         <input id="sv-onde" type="text" maxLength={80} value={onde} onChange={e => setOnde(e.target.value)} placeholder="Ex.: Apto 207 / PinheiraMar" />
         <label htmlFor="sv-oque">O que aconteceu</label>
+        <div className="sv-rapidos sv-rapidos-p">{['Material acabando', 'Algo quebrou ou manchou', 'Achei objeto esquecido', 'Problema na lavanderia'].map(t => (
+          <button key={t} className="sv-rapido" aria-pressed={oque === t} onClick={() => setOque(t)}>{t}</button>
+        ))}</div>
         <textarea id="sv-oque" rows={3} maxLength={400} value={oque} onChange={e => setOque(e.target.value)} placeholder="Ex.: pia com vazamento" />
         <label>Foto (se puder)</label>
         <div className={'sv-foto sv-foto-larga' + (foto ? ' sv-tem' : '')}>
@@ -882,7 +1025,7 @@ function Equipe({ avisar }) {
 
 /* ───────────── Painel de TV (?servicos=tv) ───────────── */
 function PainelTV({ ctx, erroRede }) {
-  const { aptos, est, reservas, amanha, avisos, config, dia } = ctx;
+  const { aptos, est, reservas, amanha, avisos, config, dia, tarefas } = ctx;
   const [agora, setAgora] = useState(() => new Date());
   const [cheia, setCheia] = useState(false);
 
@@ -930,7 +1073,18 @@ function PainelTV({ ctx, erroRede }) {
         </div>
         <div className="tv-hora">{agora.toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' })}</div>
       </header>
-      {(recado || erroRede) && <div className={'tv-recado' + (erroRede ? ' tv-erro' : '')}>{erroRede ? 'Sem conexão com os dados — pode estar desatualizado.' : <><b>Recado:</b> {recado}</>}</div>}
+      {(() => {
+        const f = faixaAgora(lerAgora(config.agora), agora.toLocaleTimeString('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+        if (!recado && !erroRede && !f) return null;
+        return (
+          <div className={'tv-recado' + (erroRede ? ' tv-erro' : '')}>
+            {erroRede ? 'Sem conexão com os dados — pode estar desatualizado.' : <>
+              {f && <span className="tv-agora"><b>Agora ({hh(f.inicio)}–{hh(f.fim)}):</b> {f.texto}</span>}
+              {recado && <span><b>Recado:</b> {recado}</span>}
+            </>}
+          </div>
+        );
+      })()}
 
       <main className="tv-main">
         {residenciais.map(r => {
@@ -980,6 +1134,14 @@ function PainelTV({ ctx, erroRede }) {
                 <p><b>Chegadas:</b> {chega.length ? chega.map(a => a.nome + (amanha[a.id]?.hospedes_chegam ? ` (${amanha[a.id].hospedes_chegam})` : '')).join(', ') : 'nenhuma'}</p></div>
             );
           })}</section>
+        {(() => {
+          const lt = lerTarefas(config.tarefas), feitas = lt.filter(t => tarefas[t]?.feito).length;
+          return (
+            <section><h3>Tarefas do dia <span>{feitas}/{lt.length}</span></h3>
+              <ul>{lt.map(t => <li key={t} className={tarefas[t]?.feito ? 'tv-feito' : ''}><b>{t}</b>{tarefas[t]?.feito ? <span className="tv-pill" style={{ background: ST.pronto.c }}>Feito</span> : <span className="tv-pill" style={{ background: '#3a4a5c' }}>Falta</span>}</li>)}</ul>
+            </section>
+          );
+        })()}
         {abertos.length > 0 && <section><h3>Avisos abertos <span>{avisos.filter(v => !v.resolvido).length}</span></h3>
           <ul>{abertos.map(v => <li key={v.id} className="tv-aviso"><b>{v.onde}</b> {v.oque}</li>)}</ul></section>}
       </aside>
@@ -1010,8 +1172,8 @@ function Topico({ t }) {
 function ListaPassos({ titulo, P }) {
   return (
     <div className="sv-card"><h3>{titulo}</h3>
-      <ol className="sv-ordem">{P.map(([t, d, c], i) => (
-        <li key={i}><span className="sv-num sv-num-p" style={{ background: c }}>{i + 1}</span><span><b>{t}</b>{d && <span className="sv-d">{d}</span>}</span></li>
+      <ol className="sv-ordem">{P.map(([t, d, c, at], i) => (
+        <li key={i}><span className="sv-num sv-num-p" style={{ background: c }}>{i + 1}</span><span><b>{t}</b>{d && <span className="sv-d">{d}</span>}{at && <span className="sv-at">⚠ {at}</span>}</span></li>
       ))}</ol>
     </div>
   );
@@ -1027,7 +1189,9 @@ function Guia({ ctx }) {
       <div className="sv-head"><h2>Guia rápido</h2>{gestao && <button className="sv-sm sv-ml" onClick={() => setEditar(true)}>Editar o guia</button>}</div>
       <ListaPassos titulo="Passo a passo" P={P.limpeza} />
       <ListaPassos titulo="Passo a passo da vistoria" P={P.vistoria} />
+      <div className="sv-card"><h3>Seu dia</h3><ul className="sv-dia">{lerAgora(config.agora).map((f, i) => <li key={i}><b>{hh(f.inicio)}–{hh(f.fim)}</b><span>{f.texto}</span></li>)}</ul></div>
       <div className="sv-card"><h3>Kit de limpeza</h3><ul className="sv-regras">{kit.map((k, i) => <li key={i}>{k}</li>)}</ul></div>
+      <div className="sv-card"><h3>Tarefas do dia</h3><ul className="sv-regras">{lerTarefas(config.tarefas).map((k, i) => <li key={i}>{k}</li>)}</ul></div>
       {guia.map((t, i) => <Topico key={i} t={t} />)}
     </>
   );
@@ -1035,7 +1199,7 @@ function Guia({ ctx }) {
 
 // editor de uma lista de passos (título, descrição, cor; subir, descer, remover)
 function EditorPassos({ titulo, inicial, padrao, salvar }) {
-  const para = (P) => P.map(([t, d, c]) => ({ titulo: t, texto: d, cor: c }));
+  const para = (P) => P.map(([t, d, c, at]) => ({ titulo: t, texto: d, cor: c, atencao: at || '' }));
   const [itens, setItens] = useState(() => para(inicial));
   const muda = (i, campo, v) => setItens(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const move = (i, d) => setItens(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
@@ -1049,6 +1213,7 @@ function EditorPassos({ titulo, inicial, padrao, salvar }) {
             <input type="text" maxLength={60} value={x.titulo} onChange={e => muda(i, 'titulo', e.target.value)} aria-label={`Título do passo ${i + 1}`} placeholder="Título do passo" />
           </div>
           <textarea rows={2} maxLength={200} value={x.texto} onChange={e => muda(i, 'texto', e.target.value)} aria-label={`Descrição do passo ${i + 1}`} placeholder="Descrição (o que fazer)" />
+          <input type="text" maxLength={120} value={x.atencao} onChange={e => muda(i, 'atencao', e.target.value)} aria-label={`Atenção do passo ${i + 1}`} placeholder="⚠ Atenção (opcional): o cuidado mais importante" />
           <div className="sv-ed-acoes">
             <select value={x.cor} onChange={e => muda(i, 'cor', e.target.value)} aria-label={`Cor do passo ${i + 1}`}>
               {CORES_PASSO.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
@@ -1059,9 +1224,9 @@ function EditorPassos({ titulo, inicial, padrao, salvar }) {
           </div>
         </div>
       ))}
-      <button className="sv-sm" onClick={() => setItens(l => [...l, { titulo: '', texto: '', cor: '#5b6b7a' }])} disabled={itens.length >= 20}>+ Adicionar passo</button>
+      <button className="sv-sm" onClick={() => setItens(l => [...l, { titulo: '', texto: '', cor: '#5b6b7a', atencao: '' }])} disabled={itens.length >= 20}>+ Adicionar passo</button>
       <div className="sv-ed-salvar">
-        <button className="sv-big" onClick={() => salvar({ itens: itens.filter(x => x.titulo.trim()).map(x => ({ titulo: x.titulo.trim(), texto: x.texto.trim(), cor: x.cor })) })}>Salvar {titulo.toLowerCase()}</button>
+        <button className="sv-big" onClick={() => salvar({ itens: itens.filter(x => x.titulo.trim()).map(x => ({ titulo: x.titulo.trim(), texto: x.texto.trim(), cor: x.cor, atencao: x.atencao.trim() })) })}>Salvar {titulo.toLowerCase()}</button>
         <button className="sv-link" onClick={() => setItens(para(padrao))}>Voltar ao padrão</button>
       </div>
     </div>
@@ -1071,8 +1236,11 @@ function EditorPassos({ titulo, inicial, padrao, salvar }) {
 function EditorGuia({ ctx, fechar }) {
   const { config, P, avisar } = ctx;
   const [kit, setKit] = useState(() => lerKit(config.kit).join('\n'));
+  const [tarefasTxt, setTarefasTxt] = useState(() => lerTarefas(config.tarefas).join('\n'));
+  const [faixas, setFaixas] = useState(() => lerAgora(config.agora).map(f => ({ ...f })));
+  const mudaF = (i, campo, v) => setFaixas(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const [topicos, setTopicos] = useState(() => lerGuia(config.guia).map(t => ({ titulo: t.titulo, texto: t.linhas.join('\n') })));
-  const gravar = (chave, valor, msg) => gravarConfig(chave, valor).then(() => avisar(msg)).catch(() => avisar('Não foi possível salvar. Rodou o 07-servicos-ajustes.sql?'));
+  const gravar = (chave, valor, msg) => gravarConfig(chave, valor).then(() => avisar(msg)).catch(() => avisar('Não foi possível salvar. Rodou os scripts 08 e 09 no Supabase?'));
   const mudaT = (i, campo, v) => setTopicos(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const moveT = (i, d) => setTopicos(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
 
@@ -1083,6 +1251,41 @@ function EditorGuia({ ctx, fechar }) {
 
       <EditorPassos titulo="Passo a passo" inicial={P.limpeza} padrao={PASSOS} salvar={v => gravar('passos', v, 'Passo a passo salvo')} />
       <EditorPassos titulo="Passo a passo da vistoria" inicial={P.vistoria} padrao={PASSOS_V} salvar={v => gravar('vistoria', v, 'Passo a passo da vistoria salvo')} />
+
+      <div className="sv-card">
+        <h3>Seu dia (cartão "Agora")</h3>
+        <p className="sv-meta">No horário de cada faixa, a tela Hoje mostra o que fazer agora.</p>
+        {faixas.map((f, i) => (
+          <div key={i} className="sv-ed">
+            <div className="sv-ed-acoes">
+              <input type="time" value={f.inicio} onChange={e => mudaF(i, 'inicio', e.target.value)} aria-label={`Início da faixa ${i + 1}`} />
+              <span>às</span>
+              <input type="time" value={f.fim} onChange={e => mudaF(i, 'fim', e.target.value)} aria-label={`Fim da faixa ${i + 1}`} />
+              <button className="sv-sm sv-rm" onClick={() => setFaixas(l => l.filter((_, k) => k !== i))} disabled={faixas.length <= 1}>Remover</button>
+            </div>
+            <input type="text" maxLength={140} value={f.texto} onChange={e => mudaF(i, 'texto', e.target.value)} aria-label={`O que fazer na faixa ${i + 1}`} placeholder="O que fazer neste horário" />
+          </div>
+        ))}
+        <button className="sv-sm" onClick={() => setFaixas(l => [...l, { inicio: '17:00', fim: '18:00', texto: '' }])} disabled={faixas.length >= 12}>+ Adicionar horário</button>
+        <div className="sv-ed-salvar">
+          <button className="sv-big" onClick={() => {
+            const ok = faixas.filter(f => f.texto.trim() && f.inicio && f.fim && f.inicio < f.fim).map(f => ({ inicio: f.inicio, fim: f.fim, texto: f.texto.trim() })).sort((a, b) => (a.inicio < b.inicio ? -1 : 1));
+            if (!ok.length) { avisar('Preencha pelo menos um horário com texto'); return; }
+            gravar('agora', { faixas: ok }, 'Horários salvos');
+          }}>Salvar horários</button>
+          <button className="sv-link" onClick={() => setFaixas(AGORA_PADRAO.map(f => ({ ...f })))}>Voltar ao padrão</button>
+        </div>
+      </div>
+
+      <div className="sv-card">
+        <h3>Tarefas do dia</h3>
+        <label htmlFor="sv-tarefas" className="sv-l0">Uma tarefa por linha (fora dos apartamentos)</label>
+        <textarea id="sv-tarefas" rows={7} value={tarefasTxt} onChange={e => setTarefasTxt(e.target.value)} />
+        <div className="sv-ed-salvar">
+          <button className="sv-big" onClick={() => gravar('tarefas', { itens: tarefasTxt.split('\n').map(t => t.trim().slice(0, 80)).filter(Boolean).slice(0, 25) }, 'Tarefas salvas')}>Salvar tarefas</button>
+          <button className="sv-link" onClick={() => setTarefasTxt(TAREFAS_PADRAO.join('\n'))}>Voltar ao padrão</button>
+        </div>
+      </div>
 
       <div className="sv-card">
         <h3>Kit de limpeza</h3>
@@ -1182,6 +1385,17 @@ const CSS = `
 .sv-bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 14px}
 .sv-bar i{display:block;height:100%;background:var(--ok);transition:width .3s}
 .sv-passos{list-style:none;padding:0;margin:0}
+.sv-passos li{display:flex;gap:8px;align-items:stretch;margin-bottom:8px}.sv-passos li>button:first-child{flex:1;margin-bottom:0}
+.sv-passos .sv-ouvir{width:52px;min-height:0;padding:0;margin:0;justify-content:center}
+.sv-ouvir{flex:none;width:52px;min-height:52px;border:2px solid var(--line);background:var(--bg);border-radius:14px;display:grid;place-items:center;color:var(--navy)}
+.sv-at{display:block;font-size:13px;font-weight:700;color:#b4531a;margin-top:3px;line-height:1.35}
+.sv-agora{display:flex;gap:10px;align-items:center;border-left:6px solid #0b8a8a}.sv-agora>div{flex:1}.sv-agora b{display:block;font-size:13px;color:#0b8a8a}.sv-agora span{font-weight:700;font-size:16px}
+.sv-rapidos{display:grid;grid-template-columns:1fr;gap:8px}.sv-rapidos-p{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:8px}
+.sv-rapido{border:2px solid var(--line);background:var(--bg);border-radius:12px;padding:12px;font-weight:800;font-size:15px;min-height:52px;text-align:left}
+.sv-rapido[aria-pressed=true]{border-color:#d1301b;color:#d1301b}
+.sv-mt{margin-top:10px}
+.sv-dia{list-style:none;margin:0;padding:0}.sv-dia li{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.sv-ed-acoes input[type=time]{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:var(--bg);color:var(--ink);font:inherit}
 .sv-passos button{width:100%;display:flex;gap:12px;align-items:center;border:2px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:68px}
 .sv-passos button:disabled{cursor:default}
 .sv-num{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff}
@@ -1279,6 +1493,8 @@ const CSS = `
 @media (max-width:900px){.tv-sres+.tv-sres{margin-top:8px}.tv-sres h4{gap:6px}}
 .tv-pill{border-radius:99px;padding:.15em .6em;font-size:.75em;font-weight:800;color:#fff;white-space:nowrap}
 .tv-aviso{display:block!important;font-size:.9em}
+.tv-recado{display:flex;flex-wrap:wrap;gap:.4vw 2vw}.tv-agora b{color:#7fd6d6}
+.tv-feito b{color:var(--tmut);text-decoration:line-through}
 .tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
 .tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
 @media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main" "side";overflow:visible;font-size:15px}
