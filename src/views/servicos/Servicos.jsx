@@ -1035,6 +1035,14 @@ function PainelTV({ ctx, erroRede }) {
   const { aptos, est, config, dia, amanha } = ctx;
   const [agora, setAgora] = useState(() => new Date());
   const [cheia, setCheia] = useState(false);
+  // botões "Tela cheia" e "Sair": só aparecem ao mexer o rato ou tocar na tela
+  const [botoes, setBotoes] = useState(true);
+  const tBotoes = useRef(null);
+  const mostrarBotoes = useCallback(() => {
+    setBotoes(true); clearTimeout(tBotoes.current);
+    tBotoes.current = setTimeout(() => setBotoes(false), 5000);
+  }, []);
+  useEffect(() => { mostrarBotoes(); return () => clearTimeout(tBotoes.current); }, [mostrarBotoes]);
 
   useEffect(() => { const t = setInterval(() => setAgora(new Date()), 15000); return () => clearInterval(t); }, []);
   // manter a tela acesa (onde o navegador permite)
@@ -1071,7 +1079,7 @@ function PainelTV({ ctx, erroRede }) {
     .sort((a, b) => (b.prio - a.prio) || numero(b) - numero(a) || a.ordem - b.ordem);
 
   return (
-    <div className="tv">
+    <div className="tv" onMouseMove={mostrarBotoes} onTouchStart={mostrarBotoes}>
       <header className="tv-top">
         <div className="sv-logo"><Ondas /></div>
         <div className="tv-tit"><h1>Serviços de hoje</h1><span>{data}</span></div>
@@ -1124,30 +1132,33 @@ function PainelTV({ ctx, erroRede }) {
                   })}
                 </div>
               ) : <p className="tv-vazio">Nada para limpar hoje.</p>}
-              {(() => {
-                const am = filaAmanha(r);
-                return (
-                  <div className="tv-amanha">
-                    <h3>Amanhã</h3>
-                    {am.length ? (
-                      <div className="tv-amgrid">
-                        {am.map((a, i) => (
-                          <div key={a.id} className={'tv-am' + (a.prio ? ' tv-am-p' : '')}>
-                            <span className="tv-am-n">{i + 1}</span><b>{a.nome}</b>
-                            {a.prio && <span className="tv-prio">Prioridade</span>}
-                          </div>
-                        ))}
-                      </div>
-                    ) : <p className="tv-vazio">Nada previsto.</p>}
-                  </div>
-                );
-              })()}
             </section>
           );
         })}
       </main>
 
-      <div className="tv-rodape">
+      <footer className="tv-amanha" style={{ gridTemplateColumns: `repeat(${Math.max(residenciais.length, 1)}, minmax(0,1fr))` }}>
+        {residenciais.map(r => {
+          const am = filaAmanha(r);
+          return (
+            <section key={r} className="tv-am-col">
+              <h3>Amanhã <Simbolo id={r} tam={20} /></h3>
+              {am.length ? (
+                <div className="tv-amgrid">
+                  {am.map((a, i) => (
+                    <div key={a.id} className={'tv-am' + (a.prio ? ' tv-am-p' : '')}>
+                      <span className="tv-am-n">{i + 1}</span><b>{a.nome}</b>
+                      {a.prio && <span className="tv-prio">Prioridade</span>}
+                    </div>
+                  ))}
+                </div>
+              ) : <p className="tv-vazio">Nada previsto.</p>}
+            </section>
+          );
+        })}
+      </footer>
+
+      <div className={'tv-rodape' + (botoes ? ' tv-ver' : '')}>
         {!cheia && <button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>Tela cheia</button>}
         <a href="/?servicos">Sair do modo TV</a>
       </div>
@@ -1486,7 +1497,7 @@ const CSS = `
 .sv-tvurl{font-weight:800;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
 .sv-a{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
 .tv{--tbg:#0c141c;--tcard:#16212c;--tink:#f1f5f9;--tmut:#9fb0c0;position:fixed;inset:0;background:var(--tbg);color:var(--tink);display:grid;
-  grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top" "rec" "main";
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"top" "rec" "main" "am";
   font:clamp(14px,1.05vw,26px)/1.35 Montserrat,system-ui,sans-serif;overflow:hidden;cursor:default}
 .tv-top{grid-area:top;display:flex;align-items:center;gap:1.2vw;padding:1vw 1.6vw;border-bottom:1px solid #223041}
 .tv .sv-logo{width:clamp(36px,3vw,72px);height:clamp(36px,3vw,72px)}
@@ -1504,8 +1515,9 @@ const CSS = `
 .tv-apt-top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tv-prio{margin-left:auto;background:#d1301b;color:#fff;border-radius:99px;padding:.15em .7em;font-size:.95em;font-weight:800;white-space:nowrap}
 .tv-ok{opacity:.45}
-.tv-amanha{margin-top:1.6vw;padding-top:1vw;border-top:1px dashed #2c3b4b}
-.tv-amanha h3{margin:0 0 .6vw;font-size:1.1em;color:var(--tmut);text-transform:uppercase;letter-spacing:.06em}
+.tv-amanha{grid-area:am;display:grid;gap:2vw;padding:1vw 1.6vw 1.2vw;border-top:1px solid #223041;background:#0f1922}
+.tv-am-col+.tv-am-col{border-left:1px solid #223041;padding-left:2vw}
+.tv-amanha h3{display:flex;align-items:center;gap:.6vw;margin:0 0 .6vw;font-size:1.1em;color:var(--tmut);text-transform:uppercase;letter-spacing:.06em}
 .tv-amgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(190px,14.5vw,340px),1fr));gap:.6vw}
 .tv-am{display:flex;align-items:center;gap:.5vw;background:var(--tcard);border-radius:.7vw;padding:.45vw .7vw;border-left:.3vw solid #3a4a5c}
 .tv-am b{font-size:1.05em;white-space:nowrap}
@@ -1523,14 +1535,14 @@ const CSS = `
 .tv-bar{height:.45vw;min-height:5px;border-radius:99px;background:#2a3846;overflow:hidden}.tv-bar i{display:block;height:100%}
 .tv-info{color:var(--tmut);font-size:.82em;margin-top:auto}
 .tv-recado{display:flex;flex-wrap:wrap;gap:.4vw 2vw}.tv-agora b{color:#7fd6d6}
-.tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
+.tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:0;pointer-events:none;transition:opacity .3s}.tv-rodape.tv-ver{opacity:1;pointer-events:auto}
 .tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
 .tv-amanha .tv-vazio{font-size:1em}
-@media (max-width:900px){.tv-amanha{margin-top:16px;padding-top:10px}.tv-amgrid{gap:6px}.tv-am{gap:6px;padding:6px 8px;border-radius:10px;border-left-width:4px}}
-@media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main";overflow:visible;font-size:15px}
+@media (max-width:900px){.tv-amanha{grid-template-columns:1fr!important;gap:14px;padding:12px}.tv-am-col+.tv-am-col{border-left:0;padding-left:0}.tv-amgrid{gap:6px}.tv-am{gap:6px;padding:6px 8px;border-radius:10px;border-left-width:4px}}
+@media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main" "am";overflow:visible;font-size:15px}
   .tv-top{flex-wrap:wrap;padding:12px}.tv-counts{order:3;width:100%;margin:0}.tv-counts div{flex:1;min-width:0;padding:6px 2px;border-radius:10px}
   .tv-hora{margin-left:auto}.tv-main{padding:12px;overflow:visible;grid-template-columns:1fr!important;gap:20px}.tv-res+.tv-res{border-left:0;padding-left:0}
   .tv-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.tv-apt{border-radius:12px;padding:10px;border-left-width:6px;min-height:0}
-  .tv-res h2{gap:8px;margin-bottom:8px}.tv-rodape{position:static;padding:12px;opacity:1}}
+  .tv-res h2{gap:8px;margin-bottom:8px}.tv-rodape{position:static;padding:12px;opacity:1;pointer-events:auto}}
 @media (prefers-reduced-motion:reduce){.sv *{transition:none!important;animation:none!important}}
 `;
