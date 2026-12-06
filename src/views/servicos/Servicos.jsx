@@ -891,7 +891,9 @@ function Avisos({ ctx }) {
   const [oque, setOque] = useState('');
   const [foto, setFoto] = useState(null);      // { caminho }
   const [enviando, setEnviando] = useState(false);
+  const [novo, setNovo] = useState(false);     // formulário aberto pelo botão +
   const links = useLinks([foto?.caminho, ...avisos.map(a => a.foto)]);
+  const fechar = () => { setNovo(false); setOnde(''); setOque(''); setFoto(null); };
 
   const aoFoto = async (file) => {
     if (!file) return;
@@ -906,15 +908,19 @@ function Avisos({ ctx }) {
     if (!onde.trim() || !oque.trim()) { avisar('Preencha onde e o que'); return; }
     try {
       await novoAviso({ onde: onde.trim().slice(0, 80), oque: oque.trim().slice(0, 400), foto: foto?.caminho });
-      setOnde(''); setOque(''); setFoto(null); avisar('Aviso enviado'); recarregar({ avisos: true });
+      fechar(); avisar('Aviso enviado'); recarregar({ avisos: true });
     } catch { avisar('Não foi possível enviar. Tente de novo.'); }
   };
   const quando = (t) => new Date(t).toLocaleString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
   return (
     <>
-      <h2>Avisos</h2>
-      <div className="sv-card">
+      <div className="sv-head">
+        <h2>Avisos</h2>
+        {!novo && <button className="sv-mais sv-ml" onClick={() => setNovo(true)} aria-label="Novo aviso" title="Novo aviso">+</button>}
+      </div>
+      {novo && <div className="sv-card">
+        <div className="sv-head sv-head-card"><h3>Novo aviso</h3><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
         <label htmlFor="sv-onde">Onde</label>
         <input id="sv-onde" type="text" maxLength={80} value={onde} onChange={e => setOnde(e.target.value)} placeholder="Ex.: Apto 207 / PinheiraMar" />
         <label htmlFor="sv-oque">O que aconteceu</label>
@@ -930,8 +936,8 @@ function Avisos({ ctx }) {
         </div>
         <button className="sv-big sv-r" onClick={enviar} disabled={enviando}>Enviar aviso</button>
         <p className="sv-meta">Avisar cedo é sempre melhor. Nenhum aviso é incomodar.</p>
-      </div>
-      {avisos.length === 0 && <p className="sv-meta">Nenhum aviso ainda.</p>}
+      </div>}
+      {avisos.length === 0 && !novo && <p className="sv-meta">Nenhum aviso ainda. Toque no + para avisar.</p>}
       {avisos.map(v => (
         <div key={v.id} className={'sv-card sv-aviso' + (v.resolvido ? ' sv-feito' : '')}>
           <b>{v.onde}</b><p>{v.oque}</p>
@@ -1434,6 +1440,8 @@ const CSS = `
 .sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
 .sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
 .sv-ed-abrir{margin:0 0 10px}
+.sv-mais{width:52px;height:52px;border-radius:50%;border:0;background:var(--navy);color:var(--bg);font-size:32px;font-weight:600;line-height:1;display:grid;place-items:center;padding:0 0 3px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.sv-head-card{margin-bottom:6px}.sv-head-card h3{margin:0}
 .sv-ed-tarefa .sv-num{background:var(--navy);width:34px;height:34px;font-size:16px}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
