@@ -9,6 +9,8 @@ import { SEM_CONFIG, AMBIENTE_TESTE, MODO_DEMO } from './lib/config';
 // O painel (e as bibliotecas que só ele usa: supabase-js, Excel) só é
 // descarregado por quem abre ?gestao — o site público fica bem mais leve.
 const PainelGestao = lazy(() => import('./views/admin/PainelGestao'));
+// App da equipe de limpeza (?servicos) — também só é descarregado por quem o abre.
+const Servicos = lazy(() => import('./views/servicos/Servicos'));
 
 // Não há botão visível para o painel no site público — o acesso é por um
 // link direto (ex.: pinheiramar.com.br/?gestao), protegido por login.
@@ -16,6 +18,9 @@ function modoFromURL() {
   try {
     const p = new URLSearchParams(window.location.search);
     if (p.has('gestao')) return 'admin';
+    // ?servicos — app da equipe de serviços gerais (limpeza e vistoria), com
+    // login próprio (nome + PIN). Ver views/servicos/Servicos.jsx.
+    if (p.has('servicos')) return 'servicos';
     // ?politicas — link público (sem login) com as políticas de hospedagem e
     // cancelamento, para o Caio partilhar direto com um cliente.
     if (p.has('politicas')) return 'politicas';
@@ -109,7 +114,7 @@ function SitePublico() {
 }
 
 export default function App() {
-  const [mode, setMode] = useState(modoFromURL);   // 'site' | 'admin'
+  const [mode, setMode] = useState(modoFromURL);   // 'site' | 'admin' | 'politicas' | 'servicos'
   // o site público é sempre claro: ao sair do painel (que pode estar no tema
   // escuro) volta a paleta clara ANTES de desenhar o site
   if (mode !== 'admin') aplicarPaleta(false);
@@ -314,6 +319,11 @@ export default function App() {
       {(AMBIENTE_TESTE || MODO_DEMO) && <FaixaTeste />}
       {mode === 'site' && <SitePublico />}
       {mode === 'politicas' && <PoliticasPublicas filtro={(() => { try { return new URLSearchParams(window.location.search).get('politicas') || ''; } catch { return ''; } })()} />}
+      {mode === 'servicos' && (
+        <Suspense fallback={<Carregando />}>
+          <Servicos />
+        </Suspense>
+      )}
       {mode === 'admin' && (
         <Suspense fallback={<Carregando />}>
           <PainelGestao onVerSite={() => { limparURLGestao(); setMode('site'); }} />

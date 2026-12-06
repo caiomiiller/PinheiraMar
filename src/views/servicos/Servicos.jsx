@@ -1,0 +1,891 @@
+// App da equipe de serviços gerais — pinheiramar.com.br/?servicos
+//
+// Feito para celular e para pessoas com dificuldade de memorizar sequências:
+// botões grandes, frases curtas, uma coisa de cada vez. A equipe vê os
+// apartamentos do dia, segue a ordem de limpeza (ou de vistoria), confere o
+// kit, tira as 4 fotos e envia para aprovação. A gestão libera quando o
+// hóspede sai, aprova as fotos e planeia o dia.
+//
+// O que vem das reservas (sem dados pessoais, ver dadosServicos.js): saída
+// hoje, check-in hoje e "check-out realizado" — quando a recepção marca o
+// check-out no painel, o apartamento passa sozinho a "Pode começar".
+// O que a gestão marca aqui: Vistoria, Saída/Check-in fora das reservas,
+// recado do dia e a lista do kit.
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import {
+  sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
+  carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
+  gravarLimpeza, novoAviso, resolverAviso, gravarConfig, enviarFoto, linksFotos,
+  apagarFotosAntigas, ouvirMudancas, DIAS_FOTOS,
+} from '../../lib/dadosServicos';
+import { MODO_DEMO } from '../../lib/config';
+
+/* ───────────── constantes ───────────── */
+const FUSO = 'America/Sao_Paulo';
+const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date());
+const hm = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }) : '');
+
+const RES = {
+  pinheiramar: { n: 'PinheiraMar', c: '#d1301b' },
+  novoimovel: { n: 'Caminho do Mar', c: '#2d7f9d' },
+};
+const resInfo = (id) => RES[id] || { n: id || 'Residencial', c: '#5b6b7a' };
+const nivelPiso = (p) => {
+  const s = String(p || '').toLowerCase();
+  if (s.includes('cobertura')) return 9;
+  if (s.includes('térreo') || s.includes('terreo')) return 0;
+  const m = s.match(/(\d+)/);
+  return m ? Number(m[1]) : 0;
+};
+
+const ST = {
+  livre: { t: 'Sem troca', c: '#8a97a5' },
+  sujo: { t: 'Esperando saída', c: '#d1301b' },
+  liberado: { t: 'Pode começar', c: '#0b8a8a' },
+  vistoria: { t: 'Vistoriar', c: '#7a4fd0' },
+  limpando: { t: 'Em limpeza', c: '#c77700' },
+  fotos: { t: 'Esperando aprovação', c: '#2f6fd6' },
+  ajustar: { t: 'Ajustar', c: '#b4531a' },
+  pronto: { t: 'Pronto', c: '#1f8a4c' },
+};
+const stTexto = (x) => (x.status === 'limpando' && x.tipo === 'vistoria' ? 'Vistoriando' : ST[x.status].t);
+
+const PASSOS = [
+  ['Ver o apartamento', 'Olhar tudo. Objeto esquecido vai para a caixa de achados.', '#5b6b7a'],
+  ['Lixo e roupa suja', 'No saco do apartamento. O saco fica na porta.', '#5b6b7a'],
+  ['Cama com roupa limpa', 'Usar o jogo reserva. Esticar bem.', '#2f6fd6'],
+  ['Pó de cima para baixo', 'Espelhos, móveis e superfícies. Pano azul.', '#2f6fd6'],
+  ['Banheiro', 'Encher o balde na pia. Vaso, pia, box, toalhas, reposição. Pano vermelho.', '#d1301b'],
+  ['Cozinha', 'Pia, fogão, bancada, geladeira, mesa. Pano verde.', '#1f8a4c'],
+  ['Chão por último', 'Varrer, depois pano do fundo para a porta. Pano amarelo.', '#c99400'],
+  ['Conferir e fechar', 'Cama, toalhas, cheiro, organização. Tirar as 4 fotos.', '#16324f'],
+];
+const PASSOS_V = [
+  ['Entrar e arejar', 'Abrir janelas. Sentir o cheiro. Ver se há mofo ou umidade.', '#5b6b7a'],
+  ['Poeira e insetos', 'Passar o dedo em móveis e prateleiras. Olhar cantos, janelas e ralos.', '#2f6fd6'],
+  ['Camas', 'Roupa limpa e esticada. Sem manchas ou cabelos.', '#2f6fd6'],
+  ['Banheiro', 'Vaso, pia e box limpos. Dar descarga e abrir torneiras. Papel e sabonete repostos.', '#d1301b'],
+  ['Cozinha', 'Geladeira vazia e limpa. Pia seca. Louças guardadas.', '#1f8a4c'],
+  ['Funcionamento', 'Luzes, ar-condicionado, TV e controles. Chuveiro esquenta.', '#c99400'],
+  ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Tirar as 4 fotos.', '#16324f'],
+];
+const passosDe = (x) => (x.tipo === 'vistoria' ? PASSOS_V : PASSOS);
+const FOTOS = ['Quarto (cama)', 'Banheiro', 'Cozinha', 'Chão'];
+const KIT_PADRAO = [
+  'Panos das 4 cores (vermelho, azul, verde, amarelo)', 'Pano de pó', 'Esponja e escova do banheiro',
+  'Frascos rotulados e já diluídos', 'Luvas', 'Sacos de lixo', 'Sacos de roupa (limpa e suja)',
+  'Papel higiênico e sabonetes para reposição', 'Vassoura, rodo e balde vazio',
+];
+// camas como vêm do painel: [{ qtd, tipo: 'Casal' | 'Solteiro' | 'Beliche' | 'Sofá Cama' }]
+const TIPOS_CAMA = [['casal', 'Casal'], ['solteiro', 'Solteiro'], ['beliche', 'Beliche'], ['sofa', 'Sofá-cama']];
+const chaveCama = (t) => {
+  const s = String(t || '').toLowerCase();
+  if (s.includes('beliche')) return 'beliche';
+  if (s.includes('sof')) return 'sofa';
+  if (s.includes('solteiro')) return 'solteiro';
+  return 'casal';
+};
+const somaCamas = (camas) => {
+  const t = {};
+  for (const c of camas || []) { const k = chaveCama(c.tipo); t[k] = (t[k] || 0) + (Number(c.qtd) || 1); }
+  return t;
+};
+
+const vazio = (tipo = 'limpeza') => ({
+  tipo, status: 'livre', passos: Array((tipo === 'vistoria' ? PASSOS_V : PASSOS).length).fill(0),
+  fotos: ['', '', '', ''], checkin: null, resp: null, nota: null, inicio: null, fim: null, liberado_em: null,
+});
+
+// junta o que veio das reservas com o registo do dia (o registo manda)
+function estadoEfetivo(linha, reserva) {
+  const rv = reserva || {};
+  if (linha) {
+    let status = linha.status;
+    if (status === 'sujo' && rv.checkout_realizado) status = 'liberado';
+    const tipo = linha.tipo || 'limpeza';
+    const passos = Array.isArray(linha.passos) && linha.passos.length === (tipo === 'vistoria' ? PASSOS_V : PASSOS).length
+      ? linha.passos : vazio(tipo).passos;
+    const fotos = Array.isArray(linha.fotos) ? [0, 1, 2, 3].map(i => linha.fotos[i] || '') : ['', '', '', ''];
+    return { ...vazio(tipo), ...linha, tipo, status, passos, fotos, checkin: linha.checkin ?? !!rv.checkin, existe: true, saidaPainel: !!rv.checkout_realizado };
+  }
+  if (rv.saida) return { ...vazio(), status: rv.checkout_realizado ? 'liberado' : 'sujo', checkin: !!rv.checkin, existe: false, saidaPainel: !!rv.checkout_realizado };
+  return { ...vazio(), checkin: !!rv.checkin, existe: false };
+}
+
+// reduz a foto antes de enviar (celulares fazem fotos de 4–10 MB)
+async function reduzirFoto(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((ok, falha) => c.toBlob(b => (b ? ok(b) : falha(new Error('foto'))), 'image/jpeg', 0.78));
+}
+
+// conferência do kit: só neste celular, por apartamento, recomeça cada dia
+function lerKitOk(dia) {
+  try { const k = JSON.parse(localStorage.getItem('pm_servicos_kit') || '{}'); return k.d === dia ? (k.v || {}) : {}; } catch { return {}; }
+}
+function gravarKitOk(dia, v) {
+  try { localStorage.setItem('pm_servicos_kit', JSON.stringify({ d: dia, v })); } catch { /* ignora */ }
+}
+
+/* ───────────── ícones ───────────── */
+const ICON = {
+  hoje: <path d="M4 6h16M4 12h16M4 18h10" />,
+  avisos: <><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17v.5" /></>,
+  guia: <><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z" /><path d="M5 17a3 3 0 013-3h11" /></>,
+  planejar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>,
+};
+
+/* ═══════════════════════ componente principal ═══════════════════════ */
+export default function Servicos() {
+  const [sessao, setSessao] = useState(undefined);   // undefined = a verificar
+  const [quem, setQuem] = useState(null);
+  const [erroAcesso, setErroAcesso] = useState('');
+
+  useEffect(() => {
+    document.title = 'PinheiraMar Equipe';
+    const link = document.querySelector('link[rel="manifest"]');
+    if (link) link.setAttribute('href', '/manifest-servicos.webmanifest');
+    let parar = () => {};
+    sessaoAtual().then(setSessao).catch(() => setSessao(null));
+    aoMudarSessao(s => setSessao(s)).then(f => { parar = f; });
+    return () => parar();
+  }, []);
+
+  useEffect(() => {
+    if (!sessao) { setQuem(null); return; }
+    let vivo = true;
+    quemSou(sessao)
+      .then(q => { if (vivo) { setQuem(q); setErroAcesso(q.papel ? '' : 'Esta conta não tem acesso ao app da equipe.'); } })
+      .catch(() => { if (vivo) setErroAcesso('Sem conexão. Verifique a internet e tente de novo.'); });
+    return () => { vivo = false; };
+  }, [sessao]);
+
+  const aoSair = async () => { await sair(); setSessao(null); setQuem(null); };
+
+  return (
+    <div className="sv">
+      <style>{CSS}</style>
+      {sessao === undefined ? <p className="sv-carregando">Carregando…</p>
+        : !sessao ? <Login aoEntrar={setSessao} />
+          : erroAcesso ? <div className="sv-main"><div className="sv-card"><b>{erroAcesso}</b></div><button className="sv-big" onClick={aoSair}>Sair</button></div>
+            : !quem ? <p className="sv-carregando">Carregando…</p>
+              : <App quem={quem} aoSair={aoSair} />}
+    </div>
+  );
+}
+
+/* ───────────── login ───────────── */
+function Login({ aoEntrar }) {
+  const [modo, setModo] = useState('equipe');
+  const [nome, setNome] = useState('');
+  const [pin, setPin] = useState('');
+  const [email, setEmail] = useState('');
+  const [senha, setSenha] = useState('');
+  const [erro, setErro] = useState('');
+  const [aEnviar, setAEnviar] = useState(false);
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    setErro(''); setAEnviar(true);
+    const r = modo === 'equipe' ? await entrarEquipe(nome, pin) : await entrarGestao(email, senha);
+    setAEnviar(false);
+    if (r.ok) { aoEntrar(r.sessao); return; }
+    setErro({
+      nome: 'Escreva o seu nome de acesso.', pin: 'O PIN tem 6 números.',
+      credenciais: modo === 'equipe' ? 'Nome ou PIN errado. Tente de novo.' : 'E-mail ou senha errados.',
+    }[r.erro] || 'Sem conexão. Verifique a internet e tente de novo.');
+  };
+
+  return (
+    <div className="sv-main sv-login">
+      <div className="sv-logo sv-logo-g"><Ondas /></div>
+      <h1>PinheiraMar Equipe</h1>
+      <p className="sv-meta">Serviços gerais · Residencial PinheiraMar e Caminho do Mar</p>
+      {MODO_DEMO && <div className="sv-demo">Demonstração: qualquer nome e PIN de 6 números entram. Para a gestão, qualquer e-mail.</div>}
+      <form onSubmit={enviar} className="sv-card">
+        {modo === 'equipe' ? (
+          <>
+            <label htmlFor="sv-nome">Seu nome de acesso</label>
+            <input id="sv-nome" type="text" autoComplete="username" autoCapitalize="none" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex.: maria" />
+            <label htmlFor="sv-pin">PIN (6 números)</label>
+            <input id="sv-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="••••••" className="sv-pin" />
+          </>
+        ) : (
+          <>
+            <label htmlFor="sv-email">E-mail do painel</label>
+            <input id="sv-email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
+            <label htmlFor="sv-senha">Senha</label>
+            <input id="sv-senha" type="password" autoComplete="current-password" value={senha} onChange={e => setSenha(e.target.value)} />
+          </>
+        )}
+        {erro && <p className="sv-alerta" role="alert">{erro}</p>}
+        <button className="sv-big" disabled={aEnviar}>{aEnviar ? 'Entrando…' : 'Entrar'}</button>
+        <p className="sv-meta">O celular lembra o login. Só precisa entrar uma vez.</p>
+      </form>
+      <button className="sv-link" onClick={() => { setModo(modo === 'equipe' ? 'gestao' : 'equipe'); setErro(''); }}>
+        {modo === 'equipe' ? 'Sou da gestão' : 'Sou da equipe'}
+      </button>
+    </div>
+  );
+}
+
+const Ondas = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M3 15c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1.5 4-1" /><path d="M3 19c2.5-2 4.5-2 7 0s4.5 2 7 0 3-1.5 4-1" /><path d="M8 11l4-6 4 6" />
+  </svg>
+);
+
+/* ───────────── app (depois do login) ───────────── */
+function App({ quem, aoSair }) {
+  const gestao = quem.papel === 'gestao';
+  const [dia, setDia] = useState(hojeBR);
+  const [aptos, setAptos] = useState([]);
+  const [reservas, setReservas] = useState({});
+  const [linhas, setLinhas] = useState({});
+  const [avisos, setAvisos] = useState([]);
+  const [config, setConfig] = useState({});
+  const [carregado, setCarregado] = useState(false);
+  const [erroRede, setErroRede] = useState(false);
+  const [tab, setTab] = useState('hoje');
+  const [aptoAberto, setAptoAberto] = useState(null);
+  const [toast, setToast] = useState('');
+  const [confirmaSair, setConfirmaSair] = useState(false);
+  const toastRef = useRef(null);
+
+  const avisar = useCallback((t) => {
+    setToast(t);
+    clearTimeout(toastRef.current);
+    toastRef.current = setTimeout(() => setToast(''), 2600);
+  }, []);
+
+  const recarregar = useCallback(async (o = {}) => {
+    const d = o.dia || dia;
+    try {
+      const tarefas = [];
+      if (o.tudo || o.aptos) tarefas.push(carregarApartamentos().then(setAptos));
+      if (o.tudo || o.reservas) tarefas.push(carregarDia(d).then(setReservas));
+      if (o.tudo || o.limpeza) tarefas.push(carregarLimpeza(d).then(setLinhas));
+      if (o.tudo || o.avisos) tarefas.push(carregarAvisos().then(setAvisos));
+      if (o.tudo || o.config) tarefas.push(carregarConfig().then(setConfig));
+      await Promise.all(tarefas);
+      setErroRede(false);
+    } catch (e) {
+      console.warn('[servicos]', e);
+      setErroRede(true);
+    }
+  }, [dia]);
+
+  // primeira carga, e de novo quando o dia muda (meia-noite em Brasília)
+  useEffect(() => { recarregar({ tudo: true }).then(() => setCarregado(true)); }, [recarregar]);
+
+  // tempo real: outra pessoa gravou
+  useEffect(() => {
+    let parar = () => {};
+    ouvirMudancas(t => recarregar({ limpeza: t === 'limpeza', avisos: t === 'limpeza_avisos', config: t === 'limpeza_config' }))
+      .then(f => { parar = f; });
+    return () => parar();
+  }, [recarregar]);
+
+  // reservas (check-out marcado no painel): a cada minuto e ao voltar ao app;
+  // e confere se o dia mudou
+  useEffect(() => {
+    const passo = () => {
+      const h = hojeBR();
+      if (h !== dia) { setDia(h); return; }
+      recarregar({ reservas: true });
+    };
+    const id = setInterval(passo, 60000);
+    const aoVoltar = () => { if (document.visibilityState === 'visible') { passo(); recarregar({ limpeza: true, avisos: true }); } };
+    document.addEventListener('visibilitychange', aoVoltar);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', aoVoltar); };
+  }, [dia, recarregar]);
+
+  // a gestão apaga as fotos com mais de 15 dias, uma vez por sessão
+  useEffect(() => {
+    if (!gestao) return;
+    apagarFotosAntigas(hojeBR()).catch(e => console.warn('[servicos] limpeza de fotos', e));
+  }, [gestao]);
+
+  const est = useCallback((id) => estadoEfetivo(linhas[id], reservas[id]), [linhas, reservas]);
+
+  // grava um apartamento: atualiza já na tela e depois no servidor
+  const salvar = useCallback(async (aptoId, campos, msg) => {
+    const atual = estadoEfetivo(linhas[aptoId], reservas[aptoId]);
+    const base = atual.existe ? {} : { tipo: atual.tipo, status: atual.status, passos: atual.passos, fotos: atual.fotos };
+    const enviar = { ...base, ...campos };
+    setLinhas(l => ({ ...l, [aptoId]: { ...(l[aptoId] || { dia, apto_id: aptoId }), ...enviar } }));
+    try {
+      await gravarLimpeza(dia, aptoId, enviar);
+      if (msg) avisar(msg);
+    } catch (e) {
+      console.warn('[servicos] gravar', e);
+      avisar('Não foi possível salvar. Tente de novo.');
+      recarregar({ limpeza: true });
+    }
+  }, [linhas, reservas, dia, avisar, recarregar]);
+
+  const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
+  const abertos = avisos.filter(a => !a.resolvido).length;
+  const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar']] : []);
+  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas };
+
+  return (
+    <>
+      <header className="sv-top">
+        <div className="sv-logo"><Ondas /></div>
+        <div><h1>PinheiraMar Equipe</h1><small>{gestao ? 'Gestão' : 'Serviços gerais'}{MODO_DEMO ? ' · demonstração' : ''}</small></div>
+        <button className="sv-who" onClick={() => setConfirmaSair(v => !v)}>{quem.nome}</button>
+      </header>
+      {confirmaSair && (
+        <div className="sv-sair"><span>Sair desta conta?</span><button className="sv-sm" onClick={aoSair}>Sair</button><button className="sv-sm" onClick={() => setConfirmaSair(false)}>Cancelar</button></div>
+      )}
+      <main className="sv-main">
+        {erroRede && <div className="sv-demo">Sem conexão com os dados. O que aparece pode estar desatualizado.</div>}
+        {!carregado ? <p className="sv-meta">Carregando…</p>
+          : aptoAberto ? <Apartamento ctx={ctx} id={aptoAberto} voltar={() => setAptoAberto(null)} />
+            : tab === 'avisos' ? <Avisos ctx={ctx} />
+              : tab === 'guia' ? <Guia />
+                : tab === 'planejar' && gestao ? <Planejar ctx={ctx} />
+                  : <Hoje ctx={ctx} />}
+      </main>
+      <nav className="sv-tabs">
+        {tabs.map(([k, t]) => (
+          <button key={k} aria-current={tab === k && !aptoAberto} onClick={() => { setTab(k); setAptoAberto(null); window.scrollTo(0, 0); }}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[k]}</svg>
+            {t}{k === 'avisos' && abertos > 0 && <span className="sv-badge">{abertos}</span>}
+          </button>
+        ))}
+      </nav>
+      {toast && <div className="sv-toast" role="status">{toast}</div>}
+    </>
+  );
+}
+
+/* ───────────── Hoje ───────────── */
+function Hoje({ ctx }) {
+  const { gestao, aptos, est, salvar, abrir, config } = ctx;
+  const [filtro, setFiltro] = useState('todos');
+  const [todos, setTodos] = useState(false);
+  const ordem = (a, b) => (a.residencial > b.residencial ? 1 : a.residencial < b.residencial ? -1 : 0) || nivelPiso(b.piso) - nivelPiso(a.piso) || a.ordem - b.ordem;
+  const lista = aptos.map(a => ({ ...a, x: est(a.id) }));
+  const n = (...s) => lista.filter(a => s.includes(a.x.status)).length;
+  const visiveis = lista.filter(a => (filtro === 'todos' || a.residencial === filtro) && (todos || a.x.status !== 'livre')).sort(ordem);
+  const recado = config.recado && config.recado.dia === ctx.dia ? config.recado.texto : '';
+  const residenciais = [...new Set(aptos.map(a => a.residencial))];
+
+  let grupo = '';
+  return (
+    <>
+      {recado && <div className="sv-card sv-recado"><b>Recado da gestão</b>{recado}</div>}
+      <div className="sv-counts">
+        {[['sujo', ['sujo'], 'Esperando saída'], ['liberado', ['liberado', 'vistoria'], 'Pode começar'], ['limpando', ['limpando', 'ajustar'], 'Fazendo'], ['fotos', ['fotos'], 'Para aprovar'], ['pronto', ['pronto'], 'Prontos']]
+          .map(([k, s, t]) => <div key={k} style={{ background: ST[k].c }}><b>{n(...s)}</b><span>{t}</span></div>)}
+      </div>
+
+      {gestao ? (() => {
+        const esp = lista.filter(a => a.x.status === 'sujo').sort(ordem);
+        return esp.length > 0 && (
+          <div className="sv-card sv-destaque">
+            <h3>Esperando a saída do hóspede</h3>
+            <p className="sv-meta">Quando o hóspede sair, toque em <b>Saiu</b> (ou marque o check-out no painel). A equipe vê na hora.</p>
+            {esp.map(a => (
+              <div className="sv-linha" key={a.id}>
+                <span><b>{a.nome}</b> <span className="sv-meta">{resInfo(a.residencial).n}</span>{a.x.checkin && <> <span className="sv-ci">Check-in 14h</span></>}</span>
+                <button className="sv-tg sv-ok" onClick={() => salvar(a.id, { status: 'liberado', liberado_em: new Date().toISOString() }, 'Liberado para a equipe')}>Saiu</button>
+              </div>
+            ))}
+          </div>
+        );
+      })() : (() => {
+        const pode = lista.filter(a => ['liberado', 'vistoria'].includes(a.x.status)).sort(ordem);
+        return pode.length > 0 && (
+          <div className="sv-card sv-destaque">
+            <h3>Pode começar agora</h3>
+            {pode.map(a => <LinhaApto key={a.id} a={a} abrir={abrir} />)}
+          </div>
+        );
+      })()}
+
+      <div className="sv-chips">
+        {[['todos', 'Todos'], ...residenciais.map(r => [r, resInfo(r).n])].map(([k, t]) => (
+          <button key={k} className="sv-chip" aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>
+        ))}
+        <button className="sv-chip" aria-pressed={todos} onClick={() => setTodos(v => !v)}>Mostrar todos</button>
+      </div>
+      {visiveis.length === 0 && (
+        <div className="sv-card"><b>Nada marcado para hoje.</b>
+          <p className="sv-meta">{gestao ? 'As saídas das reservas aparecem sozinhas. Use Planejar para marcar vistorias.' : 'Quando houver saídas ou vistorias, elas aparecem aqui.'}</p></div>
+      )}
+      {visiveis.map(a => {
+        const k = a.residencial + '|' + a.piso;
+        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><i style={{ background: resInfo(a.residencial).c }} />{resInfo(a.residencial).n} · {a.piso}</div>) : null;
+        return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} /></React.Fragment>;
+      })}
+      {visiveis.length > 0 && <p className="sv-meta">Comece sempre pelo andar mais alto.</p>}
+    </>
+  );
+}
+
+function LinhaApto({ a, abrir }) {
+  const x = a.x, P = passosDe(x), feitos = x.passos.filter(Boolean).length;
+  const info = x.status === 'limpando' ? `${x.tipo === 'vistoria' ? 'Vistoria' : 'Passo'} ${feitos} de ${P.length}`
+    : x.status === 'liberado' ? (x.liberado_em ? `Saiu às ${hm(x.liberado_em)}` : 'Check-out feito')
+      : x.status === 'pronto' && x.fim ? `Pronto às ${hm(x.fim)}`
+        : x.status === 'vistoria' ? 'Só vistoria' : '';
+  return (
+    <button className="sv-apt" onClick={() => abrir(a.id)}>
+      <span className="sv-n">{a.nome}</span>
+      <span className="sv-i">{info}{x.resp && <><br />{x.resp}</>}{x.checkin && <><br /><span className="sv-ci">Check-in 14h</span></>}</span>
+      <span className="sv-pill" style={{ background: ST[x.status].c }}>{stTexto(x)}</span>
+    </button>
+  );
+}
+
+/* ───────────── Apartamento ───────────── */
+function Apartamento({ ctx, id, voltar }) {
+  const { gestao, quem, dia, aptos, est, salvar, avisar } = ctx;
+  const a = aptos.find(z => z.id === id);
+  const x = a ? est(id) : null;
+  const [kitAberto, setKitAberto] = useState(false);
+  const [kitOk, setKitOk] = useState(() => lerKitOk(dia));
+  const [ajNota, setAjNota] = useState(false);
+  const [nota, setNota] = useState('');
+  const [ver, setVer] = useState(null);
+  const [enviando, setEnviando] = useState(-1);
+  const links = useLinks(x ? x.fotos : []);
+  const kitTxt = useMemo(() => (Array.isArray(ctx.config.kit?.itens) && ctx.config.kit.itens.length ? ctx.config.kit.itens : KIT_PADRAO), [ctx.config.kit]);
+
+  if (!a) return <><button className="sv-back" onClick={voltar}>← Voltar</button><div className="sv-card">Apartamento não encontrado.</div></>;
+  const P = passosDe(x), vist = x.tipo === 'vistoria';
+  const feitos = x.passos.filter(Boolean).length, nf = x.fotos.filter(Boolean).length;
+  const ed = !gestao && ['limpando', 'ajustar'].includes(x.status);
+  const camas = somaCamas(a.camas);
+  const marcarKit = (i) => { const v = { ...kitOk, [id + ':' + i]: !kitOk[id + ':' + i] }; setKitOk(v); gravarKitOk(dia, v); };
+  const okKit = kitTxt.filter((_, i) => kitOk[id + ':' + i]).length;
+
+  const aoFoto = async (i, file) => {
+    if (!file) return;
+    setEnviando(i);
+    try {
+      const blob = await reduzirFoto(file);
+      const caminho = await enviarFoto(`${dia}/apto/${id}-${i}-${Date.now()}.jpg`, blob);
+      const fotos = [...x.fotos]; fotos[i] = caminho;
+      await salvar(id, { fotos }, 'Foto salva');
+    } catch (e) {
+      console.warn('[servicos] foto', e);
+      avisar('A foto não foi enviada. Tente de novo.');
+    } finally { setEnviando(-1); }
+  };
+
+  const comHoras = (t) => (t ? hm(t) : '');
+  const meta = [resInfo(a.residencial).n, a.piso, x.status !== 'livre' ? (vist ? 'vistoria' : 'limpeza completa') : '',
+    x.liberado_em ? 'hóspede saiu ' + comHoras(x.liberado_em) : '', x.resp || '', x.inicio ? 'início ' + comHoras(x.inicio) : '',
+    x.fim && x.inicio ? 'levou ' + Math.max(1, Math.round((new Date(x.fim) - new Date(x.inicio)) / 60000)) + ' min' : ''].filter(Boolean).join(' · ');
+
+  const fotosVer = [0, 1, 2, 3].filter(i => x.fotos[i]);
+
+  return (
+    <>
+      <button className="sv-back" onClick={voltar}>← Voltar</button>
+      <div className="sv-head"><h2>{a.nome}</h2><span className="sv-pill" style={{ background: ST[x.status].c }}>{stTexto(x)}</span></div>
+      <p className="sv-meta">{meta}</p>
+      {x.checkin && <p><span className="sv-ci">Hóspede chega às 14h</span></p>}
+
+      {x.status === 'livre' ? <div className="sv-card">Nada marcado hoje.{gestao && ' Marque Saída ou Vistoria na aba Planejar.'}</div>
+        : x.status === 'sujo' ? (gestao ? (
+          <><div className="sv-card"><b>O hóspede ainda está no apartamento.</b><p className="sv-meta">Quando ele sair, libere para a equipe começar. Marcar o check-out no painel também libera.</p></div>
+            <button className="sv-big sv-g" onClick={() => salvar(id, { status: 'liberado', liberado_em: new Date().toISOString() }, 'Liberado para a equipe')}>Hóspede saiu: liberar para limpeza</button></>
+        ) : <div className="sv-card"><b>Aguarde.</b><p className="sv-meta">O hóspede ainda não saiu. Quando a gestão liberar, este apartamento aparece em "Pode começar".</p></div>)
+          : (
+            <>
+              {x.status === 'ajustar' && x.nota && <div className="sv-nota">Ajustar: {x.nota}</div>}
+              {!vist && (
+                <div className="sv-card">
+                  <h3>Enxoval para levar</h3>
+                  <div className="sv-camas">{TIPOS_CAMA.filter(([k]) => camas[k]).map(([k, t]) => <div key={k}><b>{camas[k]}</b><span>{t}</span></div>)}</div>
+                  {!Object.keys(camas).length && <p className="sv-meta">Camas não cadastradas no painel.</p>}
+                  {camas.beliche > 0 && <p className="sv-meta">Cada beliche tem 2 camas de solteiro: {camas.beliche * 2} camas.</p>}
+                </div>
+              )}
+              {!vist && (
+                <div className="sv-card">
+                  <button className="sv-kitbtn" aria-expanded={kitAberto} onClick={() => setKitAberto(v => !v)}>
+                    <span>Conferir o kit de limpeza</span><span className="sv-meta">{okKit} de {kitTxt.length}</span><span className="sv-seta">{kitAberto ? '▲' : '▼'}</span>
+                  </button>
+                  {kitAberto && (
+                    <>
+                      <div className="sv-bar"><i style={{ width: `${(okKit / kitTxt.length) * 100}%` }} /></div>
+                      <ul className="sv-kit">{kitTxt.map((t, i) => (
+                        <li key={i}><button aria-pressed={!!kitOk[id + ':' + i]} onClick={() => marcarKit(i)}><span className="sv-ck" />{t}</button></li>
+                      ))}</ul>
+                      <p className="sv-meta">{okKit === kitTxt.length ? 'Kit completo. Pode começar.' : `Falta conferir ${kitTxt.length - okKit} item(ns).`}</p>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {['liberado', 'vistoria'].includes(x.status) ? (gestao
+                ? <div className="sv-card">{vist ? 'Vistoria marcada. A equipe pode começar.' : `Liberado para limpeza${x.liberado_em ? ' às ' + hm(x.liberado_em) : ''}. Aguardando a equipe começar.`}</div>
+                : <>
+                  {vist && <div className="sv-card"><b>Só vistoria</b><p className="sv-meta">Este apartamento já está limpo. Confira se está tudo em ordem para o próximo hóspede. Se encontrar sujeira, faça a limpeza completa.</p></div>}
+                  <button className="sv-big" onClick={() => salvar(id, { status: 'limpando', resp: quem.nome, inicio: new Date().toISOString(), fim: null })}>{vist ? 'Comecei a vistoria' : 'Comecei este apartamento'}</button>
+                </>) : (
+                <>
+                  <h3 className="sv-h3">{vist ? 'Vistoria' : 'Minha ordem'}</h3>
+                  <div className="sv-bar"><i style={{ width: `${(feitos / P.length) * 100}%` }} /></div>
+                  <ol className="sv-passos">{P.map(([t, d, c], i) => (
+                    <li key={i}><button aria-pressed={!!x.passos[i]} disabled={!ed} onClick={() => { const p = [...x.passos]; p[i] = p[i] ? 0 : 1; salvar(id, { passos: p }); }}>
+                      <span className="sv-num" style={{ background: c }}>{i + 1}</span><span><span className="sv-t">{t}</span><span className="sv-d">{d}</span></span>
+                    </button></li>
+                  ))}</ol>
+                  {ed && vist && <button className="sv-big sv-l" onClick={() => salvar(id, { tipo: 'limpeza', passos: Array(PASSOS.length).fill(0) }, 'Agora é limpeza completa')}>Encontrei sujeira: fazer limpeza completa</button>}
+
+                  <h3 className="sv-h3">As 4 fotos finais</h3>
+                  <div className="sv-fotos">{FOTOS.map((f, i) => {
+                    const c = x.fotos[i], url = c && links[c];
+                    return (
+                      <div key={i} className={'sv-foto' + (c ? ' sv-tem' : '') + (c && !ed ? ' sv-zoom' : '')}
+                        {...(c && !ed ? { role: 'button', tabIndex: 0, 'aria-label': 'Ampliar foto ' + f, onClick: () => setVer(i), onKeyDown: e => { if (e.key === 'Enter') setVer(i); } } : {})}>
+                        {url && <img src={url} alt={f} />}
+                        <span>{enviando === i ? 'Enviando…' : c ? (ed ? '✓ ' : '🔍 ') + f : <>{ed ? 'Tocar para fotografar' : 'Sem foto'}<br />{f}</>}</span>
+                        {ed && <input type="file" accept="image/*" capture="environment" aria-label={'Foto ' + f} onChange={e => aoFoto(i, e.target.files[0])} />}
+                      </div>
+                    );
+                  })}</div>
+
+                  {ed && (() => {
+                    const falta = P.length - feitos;
+                    return <>
+                      <button className="sv-big sv-g" disabled={falta > 0 || nf < 4} onClick={() => salvar(id, { status: 'fotos', fim: new Date().toISOString() }, 'Enviado para a gestão')}>Enviar para aprovação</button>
+                      {(falta > 0 || nf < 4) && <p className="sv-meta">Faltam {falta} passo(s) e {4 - nf} foto(s).</p>}
+                    </>;
+                  })()}
+                  {!gestao && x.status === 'fotos' && <div className="sv-card">Fotos enviadas. Aguarde a resposta da gestão.</div>}
+                  {gestao && x.status === 'fotos' && (
+                    <>
+                      <button className="sv-big sv-g" onClick={() => salvar(id, { status: 'pronto' }, 'Apartamento liberado')}>Aprovado</button>
+                      {ajNota ? <>
+                        <label htmlFor="sv-nota">O que precisa ajustar?</label>
+                        <textarea id="sv-nota" rows={3} maxLength={400} value={nota} onChange={e => setNota(e.target.value)} placeholder="Ex.: toalha do banheiro dobrada em três" />
+                        <button className="sv-big sv-o" onClick={() => { if (!nota.trim()) { avisar('Escreva o que ajustar'); return; } salvar(id, { status: 'ajustar', nota: nota.trim() }, 'Ajuste enviado'); setAjNota(false); setNota(''); }}>Enviar ajuste</button>
+                        <button className="sv-big sv-l" onClick={() => setAjNota(false)}>Cancelar</button>
+                      </> : <button className="sv-big sv-o" onClick={() => setAjNota(true)}>Ajustar</button>}
+                    </>
+                  )}
+                  {gestao && x.status === 'pronto' && <button className="sv-big sv-l" onClick={() => salvar(id, { status: 'ajustar', nota: 'Reaberto pela gestão' })}>Reabrir para ajuste</button>}
+                </>
+              )}
+            </>
+          )}
+
+      {ver != null && fotosVer.length > 0 && (
+        <Visualizador
+          titulo={a.nome} fotos={fotosVer.map(i => ({ nome: FOTOS[i], url: links[x.fotos[i]] }))}
+          inicio={Math.max(0, fotosVer.indexOf(ver))} fechar={() => setVer(null)}
+          acoes={gestao && x.status === 'fotos' ? {
+            aprovar: () => { setVer(null); salvar(id, { status: 'pronto' }, 'Apartamento liberado'); },
+            ajustar: () => { setVer(null); setAjNota(true); setTimeout(() => document.getElementById('sv-nota')?.focus(), 80); },
+          } : null}
+        />
+      )}
+    </>
+  );
+}
+
+// links assinados das fotos (bucket privado), pedidos em lote
+function useLinks(caminhos) {
+  const [links, setLinks] = useState({});
+  const chave = (caminhos || []).filter(Boolean).join('|');
+  useEffect(() => {
+    const falta = chave ? chave.split('|').filter(c => !links[c]) : [];
+    if (!falta.length) return;
+    let vivo = true;
+    linksFotos(falta).then(m => { if (vivo) setLinks(l => ({ ...l, ...m })); }).catch(e => console.warn('[servicos] links', e));
+    return () => { vivo = false; };
+  }, [chave]); // eslint-disable-line react-hooks/exhaustive-deps
+  return links;
+}
+
+/* ───────────── foto em tela cheia ───────────── */
+function Visualizador({ titulo, fotos, inicio, fechar, acoes }) {
+  const [k, setK] = useState(inicio);
+  const [zoom, setZoom] = useState(false);
+  const toque = useRef(null);
+  const ir = useCallback((d) => { setK(v => Math.min(fotos.length - 1, Math.max(0, v + d))); setZoom(false); }, [fotos.length]);
+  useEffect(() => {
+    const tecla = (e) => { if (e.key === 'Escape') fechar(); else if (e.key === 'ArrowLeft') ir(-1); else if (e.key === 'ArrowRight') ir(1); };
+    document.addEventListener('keydown', tecla);
+    return () => document.removeEventListener('keydown', tecla);
+  }, [fechar, ir]);
+  const f = fotos[k];
+  return (
+    <div className="sv-lb" role="dialog" aria-label="Foto ampliada"
+      onTouchStart={e => { if (!zoom) toque.current = e.touches[0].clientX; }}
+      onTouchEnd={e => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 50) ir(d < 0 ? 1 : -1); }}>
+      <div className="sv-lbtop"><span><b>{titulo}</b> · {f.nome} · {k + 1} de {fotos.length}</span><button className="sv-lbx" onClick={fechar} aria-label="Fechar">✕</button></div>
+      <div className={'sv-lbimg' + (zoom ? ' sv-z' : '')} onClick={() => setZoom(z => !z)}>{f.url ? <img src={f.url} alt={f.nome} /> : <span>Carregando…</span>}</div>
+      <div className="sv-lbnav">
+        <button onClick={() => ir(-1)} disabled={k === 0} aria-label="Foto anterior" className="sv-seta2">←</button>
+        <button onClick={() => setZoom(z => !z)}>{zoom ? 'Ver inteira' : 'Ampliar'}</button>
+        <button onClick={() => ir(1)} disabled={k === fotos.length - 1} aria-label="Próxima foto" className="sv-seta2">→</button>
+      </div>
+      {acoes && <div className="sv-lbok"><button className="sv-big sv-g" onClick={acoes.aprovar}>Aprovado</button><button className="sv-big sv-o" onClick={acoes.ajustar}>Ajustar</button></div>}
+    </div>
+  );
+}
+
+/* ───────────── Avisos ───────────── */
+function Avisos({ ctx }) {
+  const { avisos, dia, avisar, recarregar } = ctx;
+  const [onde, setOnde] = useState('');
+  const [oque, setOque] = useState('');
+  const [foto, setFoto] = useState(null);      // { caminho }
+  const [enviando, setEnviando] = useState(false);
+  const links = useLinks([foto?.caminho, ...avisos.map(a => a.foto)]);
+
+  const aoFoto = async (file) => {
+    if (!file) return;
+    setEnviando(true);
+    try {
+      const blob = await reduzirFoto(file);
+      const caminho = await enviarFoto(`${dia}/aviso/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.jpg`, blob);
+      setFoto({ caminho });
+    } catch { avisar('A foto não foi enviada. Tente de novo.'); } finally { setEnviando(false); }
+  };
+  const enviar = async () => {
+    if (!onde.trim() || !oque.trim()) { avisar('Preencha onde e o que'); return; }
+    try {
+      await novoAviso({ onde: onde.trim().slice(0, 80), oque: oque.trim().slice(0, 400), foto: foto?.caminho });
+      setOnde(''); setOque(''); setFoto(null); avisar('Aviso enviado'); recarregar({ avisos: true });
+    } catch { avisar('Não foi possível enviar. Tente de novo.'); }
+  };
+  const quando = (t) => new Date(t).toLocaleString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+  return (
+    <>
+      <h2>Avisos</h2>
+      <div className="sv-card">
+        <label htmlFor="sv-onde">Onde</label>
+        <input id="sv-onde" type="text" maxLength={80} value={onde} onChange={e => setOnde(e.target.value)} placeholder="Ex.: Apto 207 / PinheiraMar" />
+        <label htmlFor="sv-oque">O que aconteceu</label>
+        <textarea id="sv-oque" rows={3} maxLength={400} value={oque} onChange={e => setOque(e.target.value)} placeholder="Ex.: pia com vazamento" />
+        <label>Foto (se puder)</label>
+        <div className={'sv-foto sv-foto-larga' + (foto ? ' sv-tem' : '')}>
+          {foto && links[foto.caminho] && <img src={links[foto.caminho]} alt="" />}
+          <span>{enviando ? 'Enviando…' : foto ? '✓ Foto pronta' : 'Tocar para fotografar'}</span>
+          <input type="file" accept="image/*" capture="environment" aria-label="Foto do aviso" onChange={e => aoFoto(e.target.files[0])} />
+        </div>
+        <button className="sv-big sv-r" onClick={enviar} disabled={enviando}>Enviar aviso</button>
+        <p className="sv-meta">Avisar cedo é sempre melhor. Nenhum aviso é incomodar.</p>
+      </div>
+      {avisos.length === 0 && <p className="sv-meta">Nenhum aviso ainda.</p>}
+      {avisos.map(v => (
+        <div key={v.id} className={'sv-card sv-aviso' + (v.resolvido ? ' sv-feito' : '')}>
+          <b>{v.onde}</b><p>{v.oque}</p>
+          {v.foto && links[v.foto] && <img src={links[v.foto]} alt="Foto do aviso" />}
+          {v.foto && !links[v.foto] && <p className="sv-meta">Foto apagada (mais de {DIAS_FOTOS} dias).</p>}
+          <p className="sv-meta">{v.por} · {quando(v.criado_em)}{v.resolvido ? ` · resolvido${v.resolvido_por ? ' por ' + v.resolvido_por : ''}` : ''}</p>
+          {!v.resolvido && <button className="sv-sm" onClick={() => resolverAviso(v.id).then(() => recarregar({ avisos: true })).catch(() => avisar('Não foi possível salvar'))}>Marcar como resolvido</button>}
+        </div>
+      ))}
+    </>
+  );
+}
+
+/* ───────────── Planejar (gestão) ───────────── */
+function Planejar({ ctx }) {
+  const { aptos, est, salvar, dia, config, avisar, reservas } = ctx;
+  const recadoHoje = config.recado && config.recado.dia === dia ? config.recado.texto : '';
+  const [recado, setRecado] = useState(recadoHoje);
+  const kitAtual = Array.isArray(config.kit?.itens) && config.kit.itens.length ? config.kit.itens : KIT_PADRAO;
+  const [kit, setKit] = useState(kitAtual.join('\n'));
+  const lista = [...aptos].sort((a, b) => (a.residencial > b.residencial ? 1 : a.residencial < b.residencial ? -1 : 0) || a.ordem - b.ordem);
+
+  const novo = (tipo, status) => ({ ...vazio(tipo), status, resp: null, nota: null, inicio: null, fim: null, liberado_em: null });
+  const togSaida = (id) => {
+    const x = est(id);
+    if (x.status !== 'livre' && x.tipo === 'limpeza') salvar(id, { status: 'livre' });
+    else { const { checkin, ...campos } = novo('limpeza', 'sujo'); void checkin; salvar(id, campos); }
+  };
+  const togVistoria = (id) => {
+    const x = est(id);
+    if (x.status !== 'livre' && x.tipo === 'vistoria') salvar(id, { status: 'livre', tipo: 'limpeza', passos: Array(PASSOS.length).fill(0) });
+    else { const { checkin, ...campos } = novo('vistoria', 'vistoria'); void checkin; salvar(id, campos); }
+  };
+  const togCheckin = (id) => salvar(id, { checkin: !est(id).checkin });
+
+  let grupo = '';
+  return (
+    <>
+      <h2>Planejar o dia</h2>
+      <div className="sv-card">
+        <label htmlFor="sv-recado" className="sv-l0">Recado para a equipe (só hoje)</label>
+        <textarea id="sv-recado" rows={2} maxLength={200} value={recado} onChange={e => setRecado(e.target.value)} placeholder="Ex.: Prioridade hoje: 207 e 315, hóspedes chegam cedo" />
+        <button className="sv-sm" onClick={() => gravarConfig('recado', { texto: recado.trim(), dia }).then(() => avisar('Recado salvo')).catch(() => avisar('Não foi possível salvar'))}>Salvar recado</button>
+      </div>
+      <p className="sv-meta"><b>Saída:</b> hóspede sai hoje, limpeza completa (as saídas das reservas já vêm marcadas). <b>Vistoria:</b> apartamento já limpo, só conferir antes de um check-in. <b>Check-in:</b> hóspede chega às 14h.</p>
+      {lista.map(a => {
+        const x = est(a.id), rv = reservas[a.id] || {};
+        const sugere = x.status === 'livre' && x.checkin;
+        const cab = a.residencial !== grupo ? (grupo = a.residencial, <div className="sv-grp"><i style={{ background: resInfo(a.residencial).c }} />{resInfo(a.residencial).n}</div>) : null;
+        return (
+          <React.Fragment key={a.id}>{cab}
+            <div className="sv-plan">
+              <span><b>{a.nome}</b><span className="sv-meta sv-bloco">{a.piso}{rv.saida ? ' · saída na reserva' : ''}{sugere ? ' · sugestão: vistoria' : ''}</span></span>
+              <button className="sv-tg" aria-pressed={x.status !== 'livre' && x.tipo === 'limpeza'} onClick={() => togSaida(a.id)}>Saída</button>
+              <button className="sv-tg sv-vi" aria-pressed={x.status !== 'livre' && x.tipo === 'vistoria'} onClick={() => togVistoria(a.id)}>Vistoria</button>
+              <button className="sv-tg sv-ci2" aria-pressed={!!x.checkin} onClick={() => togCheckin(a.id)}>Check-in</button>
+            </div>
+          </React.Fragment>
+        );
+      })}
+      <div className="sv-card" style={{ marginTop: 16 }}>
+        <label htmlFor="sv-kit" className="sv-l0">Itens do kit de limpeza (um por linha)</label>
+        <textarea id="sv-kit" rows={8} value={kit} onChange={e => setKit(e.target.value)} />
+        <button className="sv-sm" onClick={() => {
+          const itens = kit.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 30);
+          gravarConfig('kit', { itens }).then(() => avisar('Lista do kit salva')).catch(() => avisar('Não foi possível salvar'));
+        }}>Salvar lista do kit</button>
+      </div>
+      <p className="sv-meta">As fotos são apagadas sozinhas depois de {DIAS_FOTOS} dias.</p>
+    </>
+  );
+}
+
+/* ───────────── Guia ───────────── */
+function Guia() {
+  return (
+    <>
+      <h2>Guia rápido</h2>
+      <div className="sv-card"><h3>Minha ordem</h3>
+        <ol className="sv-ordem">{PASSOS.map(([t, , c], i) => <li key={i}><span className="sv-num sv-num-p" style={{ background: c }}>{i + 1}</span>{t}</li>)}</ol></div>
+      <div className="sv-card"><h3>Cor de cada pano</h3>
+        <div className="sv-cores"><div style={{ background: '#d1301b' }}>Vermelho · banheiro</div><div style={{ background: '#2f6fd6' }}>Azul · quarto</div><div style={{ background: '#1f8a4c' }}>Verde · cozinha</div><div style={{ background: '#a87b00' }}>Amarelo · chão</div></div></div>
+      <div className="sv-card"><h3>Regras de ouro</h3><ul className="sv-regras">
+        <li>Sempre a mesma ordem. O cartão manda.</li><li>Começar pelo andar mais alto.</li><li>Nunca misturar produtos. Frasco sem rótulo não se usa.</li>
+        <li>Balde sobe vazio e enche na pia do apartamento.</li><li>Sacos de lixo e roupa ficam na porta e descem no fim do andar.</li>
+        <li>Objeto esquecido vai para a caixa de achados.</li><li>Corrimão sempre. Calçado antiderrapante e luvas.</li><li>Pronto só depois das 4 fotos aprovadas.</li>
+      </ul></div>
+      <div className="sv-card"><h3>Sentiu dor, tontura ou caiu?</h3>Pare na hora e avise a gestão. Ninguém fica sem atendimento.</div>
+      <div className="sv-card"><h3>Adicionar à tela do celular</h3><p className="sv-meta">No Chrome: menu ⋮ → "Adicionar à tela inicial". No iPhone: botão compartilhar → "Adicionar à Tela de Início". O app abre direto, sem digitar o endereço.</p></div>
+    </>
+  );
+}
+
+/* ───────────── estilos ───────────── */
+const CSS = `
+.sv{--bg:#ffffff;--card:#f5f7f9;--ink:#14212e;--mut:#5b6b7a;--line:#e2e7ec;--navy:#16324f;--ok:#1f8a4c;--warn:#c77700;
+  background:var(--bg);color:var(--ink);font:16px/1.5 Montserrat,system-ui,sans-serif;min-height:100vh}
+@media (prefers-color-scheme:dark){.sv{--bg:#0f1720;--card:#18222d;--ink:#eef2f6;--mut:#9fb0c0;--line:#273443;--navy:#9cc2e6}}
+.sv *{box-sizing:border-box;min-width:0}
+:where(.sv) :where(button,input,textarea){font:inherit;color:inherit}
+:where(.sv) :where(button){cursor:pointer}
+.sv :focus-visible{outline:3px solid #2d7f9d;outline-offset:2px}
+.sv-carregando{text-align:center;padding:40px;color:var(--mut)}
+.sv-top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:10px}
+.sv-logo{width:36px;height:36px;border-radius:50%;background:#16324f;display:grid;place-items:center;flex:none}
+.sv-logo-g{width:64px;height:64px;margin:20px auto 8px}
+.sv-top h1{font-size:17px;margin:0;line-height:1.15;font-weight:800;color:var(--navy)}
+.sv-top small{display:block;color:var(--mut);font-size:13px;font-weight:600}
+.sv-who{margin-left:auto;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:8px 14px;font-size:14px;font-weight:700;min-height:44px}
+.sv-sair{display:flex;gap:8px;align-items:center;justify-content:flex-end;padding:8px 16px;background:var(--card);border-bottom:1px solid var(--line);font-weight:700}
+.sv-main{max-width:560px;margin:0 auto;padding:14px 16px calc(100px + env(safe-area-inset-bottom))}
+.sv-login{text-align:center}.sv-login h1{font-size:26px;color:var(--navy);margin:4px 0}.sv-login form{text-align:left;margin-top:16px}
+.sv-pin{letter-spacing:.4em;font-size:22px!important;text-align:center}
+.sv-link{border:0;background:none;color:var(--navy);font-weight:800;text-decoration:underline;padding:12px;min-height:44px}
+.sv-demo{background:#fff4d6;color:#4a3b06;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px}
+.sv-tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+.sv-tabs button{flex:1;max-width:140px;border:0;background:none;padding:10px 4px 12px;font-size:13px;font-weight:700;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.sv-tabs button[aria-current=true]{color:var(--navy)}
+.sv-tabs svg{width:24px;height:24px}
+.sv-badge{position:absolute;top:6px;left:calc(50% + 6px);background:#d1301b;color:#fff;border-radius:999px;font-size:11px;padding:1px 6px}
+.sv h2{font-size:24px;line-height:1.1;margin:6px 0 12px;color:var(--navy);font-weight:800}
+.sv h3{font-size:17px;margin:0 0 8px;font-weight:800}
+.sv-h3{margin-top:20px!important}
+.sv-card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
+.sv-recado{border-left:6px solid var(--navy)}.sv-recado b{display:block;font-size:13px;color:var(--mut)}
+.sv-destaque{border:2px solid var(--line)}
+.sv-counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.sv-counts div{border-radius:14px;padding:10px 4px;text-align:center;color:#fff}
+.sv-counts b{display:block;font-size:24px;line-height:1}
+.sv-counts span{font-size:10.5px;font-weight:700;line-height:1.2;display:block;margin-top:4px}
+.sv-chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
+.sv-chip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:9px 14px;font-weight:700;font-size:14px;min-height:44px}
+.sv-chip[aria-pressed=true]{background:var(--navy);color:var(--bg);border-color:var(--navy)}
+.sv-grp{font-size:13px;font-weight:800;color:var(--mut);margin:16px 0 6px;display:flex;gap:8px;align-items:center}
+.sv-grp i{width:10px;height:10px;border-radius:50%;flex:none}
+.sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
+.sv-n{font-size:18px;font-weight:800;width:92px;flex:none}
+.sv-i{flex:1;font-size:13px;color:var(--mut);line-height:1.3}
+.sv-pill{flex:none;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:800;color:#fff;white-space:nowrap}
+.sv-ci{display:inline-block;background:#d1301b;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:800;margin-top:3px}
+.sv-linha{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+.sv-back{border:0;background:none;color:var(--navy);font-weight:800;padding:8px 0;min-height:44px}
+.sv-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.sv-head h2{margin:0}
+.sv-camas{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:8px;margin:8px 0}
+.sv-camas div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.sv-camas b{display:block;font-size:28px;line-height:1;color:var(--navy)}.sv-camas span{font-size:13px;font-weight:700}
+.sv-kitbtn{width:100%;display:flex;align-items:center;gap:10px;border:0;background:none;padding:4px 0;font-weight:800;font-size:16px;text-align:left;min-height:48px}
+.sv-kitbtn span:first-child{flex:1}.sv-seta{font-size:14px;color:var(--mut)}
+.sv-kit{list-style:none;padding:0;margin:0}
+.sv-kit button{width:100%;display:flex;gap:12px;align-items:center;border:0;border-bottom:1px solid var(--line);background:none;padding:10px 2px;text-align:left;font-weight:600;min-height:48px}
+.sv-ck{width:26px;height:26px;border-radius:8px;border:2px solid var(--mut);flex:none;display:grid;place-items:center}
+.sv-kit button[aria-pressed=true] .sv-ck{background:var(--ok);border-color:var(--ok)}
+.sv-kit button[aria-pressed=true] .sv-ck::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg) translate(-1px,-2px)}
+.sv-kit button[aria-pressed=true]{color:var(--mut)}
+.sv-bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin:6px 0 14px}
+.sv-bar i{display:block;height:100%;background:var(--ok);transition:width .3s}
+.sv-passos{list-style:none;padding:0;margin:0}
+.sv-passos button{width:100%;display:flex;gap:12px;align-items:center;border:2px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:68px}
+.sv-passos button:disabled{cursor:default}
+.sv-num{width:40px;height:40px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff}
+.sv-num-p{width:30px;height:30px;font-size:15px}
+.sv-t{font-weight:800;display:block}.sv-d{font-size:13px;color:var(--mut);display:block;line-height:1.35}
+.sv-passos button[aria-pressed=true]{border-color:var(--ok);background:rgba(31,138,76,.08)}
+.sv-passos button[aria-pressed=true] .sv-num{background:var(--ok)!important}
+.sv-passos button[aria-pressed=true] .sv-t{text-decoration:line-through;text-decoration-thickness:2px}
+.sv-fotos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.sv-foto{position:relative;aspect-ratio:4/3;border:2px dashed var(--line);border-radius:14px;display:grid;place-items:center;text-align:center;font-size:13px;font-weight:700;color:var(--mut);overflow:hidden;background:var(--bg)}
+.sv-foto-larga{aspect-ratio:3/1}
+.sv-foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.sv-foto input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.sv-foto span{position:relative;z-index:1;padding:6px}
+.sv-foto.sv-tem span{position:absolute;left:6px;bottom:6px;background:var(--ok);color:#fff;border-radius:8px;padding:2px 8px}
+.sv-zoom{cursor:zoom-in;border-style:solid}
+.sv-big{width:100%;border:0;border-radius:14px;padding:16px;font-size:17px;font-weight:800;color:var(--bg);background:var(--navy);margin-top:12px;min-height:56px}
+.sv-g,.sv-o,.sv-r{color:#fff!important}.sv-g{background:var(--ok)}.sv-o{background:var(--warn)}.sv-r{background:#d1301b}
+.sv-l{background:var(--card);color:var(--ink)!important;border:1px solid var(--line)}
+.sv-big:disabled{opacity:.45;cursor:not-allowed}
+.sv-nota{background:rgba(199,119,0,.12);border-left:6px solid var(--warn);border-radius:12px;padding:12px;margin:10px 0;font-weight:600}
+.sv textarea,.sv input[type=text],.sv input[type=email],.sv input[type=password]{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:16px;background:var(--bg)}
+.sv label{font-weight:800;font-size:14px;display:block;margin:12px 0 6px}.sv-l0{margin-top:0!important}
+.sv-meta{font-size:13px;color:var(--mut)}.sv-bloco{display:block}
+.sv-alerta{color:#d1301b;font-weight:700;font-size:14px;margin:10px 0 0}
+.sv-aviso{border-left:6px solid #d1301b}.sv-aviso.sv-feito{border-left-color:var(--ok);opacity:.75}.sv-aviso p{margin:4px 0}
+.sv-aviso img{width:100%;max-height:220px;object-fit:contain;border-radius:10px;background:#000;margin-top:6px}
+.sv-sm{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px;min-height:44px;margin-top:8px}
+.sv-plan{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.sv-tg{border:2px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;font-weight:800;font-size:13px;min-height:44px}
+.sv-tg[aria-pressed=true]{background:var(--navy);color:var(--bg);border-color:var(--navy)}
+.sv-tg.sv-vi[aria-pressed=true]{background:#7a4fd0;border-color:#7a4fd0;color:#fff}
+.sv-tg.sv-ci2[aria-pressed=true]{background:#d1301b;border-color:#d1301b;color:#fff}
+.sv-tg.sv-ok{background:var(--ok);border-color:var(--ok);color:#fff;padding:8px 18px}
+.sv-ordem{list-style:none;padding:0;margin:0}.sv-ordem li{margin-bottom:8px;display:flex;gap:10px;align-items:center;font-weight:700}
+.sv-cores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sv-cores div{border-radius:12px;padding:12px;color:#fff;font-weight:800}
+.sv-regras{margin:0;padding-left:20px}.sv-regras li{margin-bottom:6px}
+.sv-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+.sv-lb{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+.sv-lbtop{display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:15px}.sv-lbtop span{flex:1}
+.sv-lbx{width:48px;height:48px;border-radius:50%;border:0;background:#222;color:#fff;font-size:20px}
+.sv-lbimg{flex:1;overflow:auto;display:grid;place-items:center;cursor:zoom-in;min-height:0}
+.sv-lbimg img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.sv-lbimg.sv-z{place-items:start;cursor:zoom-out}.sv-lbimg.sv-z img{max-width:none;max-height:none;width:220%}
+.sv-lbnav{display:flex;gap:10px;justify-content:center;padding:10px}
+.sv-lbnav button{min-width:64px;min-height:48px;border-radius:12px;border:0;background:#222;color:#fff;font-weight:800;font-size:16px;padding:0 16px}
+.sv-lbnav .sv-seta2{font-size:24px}.sv-lbnav button:disabled{opacity:.3}
+.sv-lbok{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 14px 12px}.sv-lbok .sv-big{margin-top:0}
+@media (prefers-reduced-motion:reduce){.sv *{transition:none!important;animation:none!important}}
+`;

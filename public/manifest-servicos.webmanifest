@@ -1,0 +1,18 @@
+{
+  "name": "PinheiraMar Equipe",
+  "short_name": "Equipe",
+  "description": "App da equipe de serviços gerais do Grupo PinheiraMar.",
+  "start_url": "/?servicos",
+  "scope": "/",
+  "id": "/?servicos",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#16324F",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
