@@ -19,6 +19,7 @@ import {
   apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, carregarTarefas, marcarTarefa, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
+import { SIMBOLO_RESIDENCIAL } from '../../lib/constants';
 
 /* ───────────── constantes ───────────── */
 const FUSO = 'America/Sao_Paulo';
@@ -31,6 +32,10 @@ const RES = {
   pinheiramar: { n: 'PinheiraMar', c: '#d1301b' },
   novoimovel: { n: 'Caminho do Mar', c: '#2d7f9d' },
 };
+// símbolo da marca de cada residencial (galo do PinheiraMar, ondas do Caminho do Mar)
+const Simbolo = ({ id, tam = 22 }) => (SIMBOLO_RESIDENCIAL[id]
+  ? <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: tam }} />
+  : <i className="sv-dot" style={{ background: resInfo(id).c }} />);
 const resInfo = (id) => RES[id] || { n: id || 'Residencial', c: '#5b6b7a' };
 const nivelPiso = (p) => {
   const s = String(p || '').toLowerCase();
@@ -199,6 +204,7 @@ const ICON = {
   avisos: <><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17v.5" /></>,
   guia: <><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z" /><path d="M5 17a3 3 0 013-3h11" /></>,
   planejar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>,
+  tarefas: <><rect x="4" y="3.5" width="16" height="18" rx="2" /><path d="M8 9l1.6 1.6L12.5 8M8 15l1.6 1.6 2.9-2.6M14.5 9.5H17M14.5 15.5H17" /></>,
   equipe: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16.5 14.2c2.6.2 4.4 2 5 4.8" /></>,
 };
 
@@ -400,7 +406,7 @@ function App({ quem, aoSair }) {
 
   const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
   const abertos = avisos.filter(a => !a.resolvido).length;
-  const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
+  const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['tarefas', 'Tarefas'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
   const tarefaFeita = useCallback(async (t, feito) => {
     setTarefas(m => ({ ...m, [t]: { ...(m[t] || {}), tarefa: t, feito, por: quem.nome } }));
     try { await marcarTarefa(dia, t, feito); } catch { avisar('Não foi possível salvar. Tente de novo.'); recarregar({ tarefas: true }); }
@@ -425,6 +431,7 @@ function App({ quem, aoSair }) {
           : aptoAberto ? <Apartamento ctx={ctx} id={aptoAberto} voltar={() => setAptoAberto(null)} />
             : tab === 'avisos' ? <Avisos ctx={ctx} />
               : tab === 'guia' ? <Guia ctx={ctx} />
+                : tab === 'tarefas' ? <TarefasDia ctx={ctx} />
                 : tab === 'planejar' && gestao ? <Planejar ctx={ctx} />
                   : tab === 'equipe' && gestao ? <Equipe avisar={avisar} />
                   : <Hoje ctx={ctx} />}
@@ -458,28 +465,25 @@ function CartaoAgora({ config }) {
 
 function TarefasDia({ ctx }) {
   const { config, tarefas, tarefaFeita } = ctx;
-  const [aberto, setAberto] = useState(false);
   const lista = lerTarefas(config.tarefas);
   const feitas = lista.filter(t => tarefas[t]?.feito).length;
   return (
-    <div className="sv-card">
-      <button className="sv-kitbtn" aria-expanded={aberto} onClick={() => setAberto(v => !v)}>
-        <span>Tarefas do dia</span><span className="sv-meta">{feitas} de {lista.length}</span><span className="sv-seta">{aberto ? '▲' : '▼'}</span>
-      </button>
-      {aberto && (
-        <>
-          <div className="sv-bar"><i style={{ width: `${(feitas / lista.length) * 100}%` }} /></div>
-          <ul className="sv-kit">{lista.map(t => {
-            const r = tarefas[t];
-            return (
-              <li key={t}><button aria-pressed={!!r?.feito} onClick={() => tarefaFeita(t, !r?.feito)}>
-                <span className="sv-ck" /><span>{t}{r?.feito && r.por && <span className="sv-d">{r.por}</span>}</span>
-              </button></li>
-            );
-          })}</ul>
-        </>
-      )}
-    </div>
+    <>
+      <div className="sv-head"><h2>Tarefas do dia</h2><span className="sv-meta sv-ml">{feitas} de {lista.length}</span></div>
+      <p className="sv-meta">O que não é dentro dos apartamentos. Toque para marcar quando terminar.</p>
+      <div className="sv-bar"><i style={{ width: `${(feitas / lista.length) * 100}%` }} /></div>
+      <div className="sv-card">
+        <ul className="sv-kit">{lista.map(t => {
+          const r = tarefas[t];
+          return (
+            <li key={t}><button aria-pressed={!!r?.feito} onClick={() => tarefaFeita(t, !r?.feito)}>
+              <span className="sv-ck" /><span>{t}{r?.feito && r.por && <span className="sv-d">{r.por}</span>}</span>
+            </button></li>
+          );
+        })}</ul>
+      </div>
+      {feitas === lista.length && <div className="sv-nota sv-nota-ok">Todas as tarefas do dia feitas. Obrigado!</div>}
+    </>
   );
 }
 
@@ -553,7 +557,7 @@ function Hoje({ ctx }) {
         return esp.length > 0 && (
           <div className="sv-card sv-destaque">
             <h3>Esperando a saída do hóspede</h3>
-            <p className="sv-meta">Quando o hóspede sair, toque em <b>Saiu</b> (ou marque o check-out no painel). A equipe vê na hora.</p>
+            <p className="sv-meta">Toque em <b>Saiu</b> quando o hóspede sair (ou marque o check-out no painel).</p>
             {esp.map(a => (
               <div className="sv-linha" key={a.id}>
                 <span><b>{a.nome}</b> <span className="sv-meta">{resInfo(a.residencial).n}</span>{a.x.checkin && <> <span className="sv-ci">Check-in 14h</span></>}</span>
@@ -562,23 +566,14 @@ function Hoje({ ctx }) {
             ))}
           </div>
         );
-      })() : (() => {
-        const pode = lista.filter(a => ['liberado', 'vistoria'].includes(a.x.status)).sort(ordem);
-        return pode.length > 0 && (
-          <div className="sv-card sv-destaque">
-            <h3>Pode começar agora</h3>
-            {pode.map(a => <LinhaApto key={a.id} a={a} abrir={abrir} P={ctx.P} />)}
-          </div>
-        );
-      })()}
-
-      <TarefasDia ctx={ctx} />
+      })() : null}
 
       <div className="sv-chips">
-        {[['todos', 'Todos'], ...residenciais.map(r => [r, resInfo(r).n])].map(([k, t]) => (
-          <button key={k} className="sv-chip" aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{t}</button>
+        <button className="sv-chip" aria-pressed={filtro === 'todos'} onClick={() => setFiltro('todos')}>Todos</button>
+        {residenciais.map(r => (
+          <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={22} /></button>
         ))}
-        <button className="sv-chip" aria-pressed={todos} onClick={() => setTodos(v => !v)}>Mostrar todos</button>
+        <button className="sv-chip sv-chip-fim" aria-pressed={todos} onClick={() => setTodos(v => !v)}>{todos ? '− Sem troca' : '+ Sem troca'}</button>
       </div>
       {visiveis.length === 0 && (
         <div className="sv-card"><b>Nada marcado para hoje.</b>
@@ -586,7 +581,7 @@ function Hoje({ ctx }) {
       )}
       {visiveis.map(a => {
         const k = a.residencial + '|' + a.piso;
-        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><i style={{ background: resInfo(a.residencial).c }} />{resInfo(a.residencial).n} · {a.piso}</div>) : null;
+        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><Simbolo id={a.residencial} tam={18} />{resInfo(a.residencial).n} · {a.piso}</div>) : null;
         return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} P={ctx.P} /></React.Fragment>;
       })}
       {visiveis.length > 0 && <p className="sv-meta">Comece sempre pelo andar mais alto.</p>}
@@ -926,7 +921,7 @@ function Planejar({ ctx }) {
       {lista.map(a => {
         const x = est(a.id), rv = reservas[a.id] || {};
         const sugere = x.status === 'livre' && x.checkin;
-        const cab = a.residencial !== grupo ? (grupo = a.residencial, <div className="sv-grp"><i style={{ background: resInfo(a.residencial).c }} />{resInfo(a.residencial).n}</div>) : null;
+        const cab = a.residencial !== grupo ? (grupo = a.residencial, <div className="sv-grp"><Simbolo id={a.residencial} tam={18} />{resInfo(a.residencial).n}</div>) : null;
         return (
           <React.Fragment key={a.id}>{cab}
             <div className="sv-plan">
@@ -1344,7 +1339,7 @@ const CSS = `
 .sv-link{border:0;background:none;color:var(--navy);font-weight:800;text-decoration:underline;padding:12px;min-height:44px}
 .sv-demo{background:#fff4d6;color:#4a3b06;border-radius:12px;padding:10px 14px;font-size:14px;margin-bottom:12px}
 .sv-tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
-.sv-tabs button{flex:1;max-width:140px;border:0;background:none;padding:10px 4px 12px;font-size:13px;font-weight:700;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+.sv-tabs button{flex:1;max-width:140px;border:0;background:none;padding:10px 2px 12px;font-size:12px;font-weight:700;color:var(--mut);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
 .sv-tabs button[aria-current=true]{color:var(--navy)}
 .sv-tabs svg{width:24px;height:24px}
 .sv-badge{position:absolute;top:6px;left:calc(50% + 6px);background:#d1301b;color:#fff;border-radius:999px;font-size:11px;padding:1px 6px}
@@ -1362,7 +1357,12 @@ const CSS = `
 .sv-chip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:9px 14px;font-weight:700;font-size:14px;min-height:44px}
 .sv-chip[aria-pressed=true]{background:var(--navy);color:var(--bg);border-color:var(--navy)}
 .sv-grp{font-size:13px;font-weight:800;color:var(--mut);margin:16px 0 6px;display:flex;gap:8px;align-items:center}
-.sv-grp i{width:10px;height:10px;border-radius:50%;flex:none}
+.sv-grp i,.sv-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
+.sv-simb{width:auto;display:block;flex:none;object-fit:contain}
+.sv-chip-simb{padding:6px 10px;display:flex;align-items:center;justify-content:center;min-width:48px}
+.sv-chip-simb[aria-pressed=true]{background:var(--card);border-color:var(--navy);border-width:2px}
+.sv-chip-fim{margin-left:auto}
+.sv-chips{flex-wrap:wrap;overflow:visible}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
 .sv-n{font-size:18px;font-weight:800;width:92px;flex:none}
 .sv-i{flex:1;font-size:13px;color:var(--mut);line-height:1.3}
