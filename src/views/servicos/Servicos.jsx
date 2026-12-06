@@ -33,9 +33,12 @@ const RES = {
   novoimovel: { n: 'Caminho do Mar', c: '#2d7f9d' },
 };
 // símbolo da marca de cada residencial (galo do PinheiraMar, ondas do Caminho do Mar)
-const Simbolo = ({ id, tam = 22 }) => (SIMBOLO_RESIDENCIAL[id]
-  ? <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: tam }} />
-  : <i className="sv-dot" style={{ background: resInfo(id).c }} />);
+// sempre sobre fundo branco, como na marca — também no modo escuro
+const Simbolo = ({ id, tam = 22, fundo = true }) => {
+  if (!SIMBOLO_RESIDENCIAL[id]) return <i className="sv-dot" style={{ background: resInfo(id).c }} />;
+  const img = <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: tam }} />;
+  return fundo ? <span className="sv-simb-bg">{img}</span> : img;
+};
 const resInfo = (id) => RES[id] || { n: id || 'Residencial', c: '#5b6b7a' };
 const nivelPiso = (p) => {
   const s = String(p || '').toLowerCase();
@@ -571,9 +574,9 @@ function Hoje({ ctx }) {
       <div className="sv-chips">
         <button className="sv-chip" aria-pressed={filtro === 'todos'} onClick={() => setFiltro('todos')}>Todos</button>
         {residenciais.map(r => (
-          <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={22} /></button>
+          <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={r === 'pinheiramar' ? 32 : 26} fundo={false} /></button>
         ))}
-        <button className="sv-chip sv-chip-fim" aria-pressed={todos} onClick={() => setTodos(v => !v)}>{todos ? '− Sem troca' : '+ Sem troca'}</button>
+        <button className="sv-chip" aria-pressed={todos} title="Mostrar também os apartamentos sem troca hoje" onClick={() => setTodos(v => !v)}>Sem troca</button>
       </div>
       {visiveis.length === 0 && (
         <div className="sv-card"><b>Nada marcado para hoje.</b>
@@ -581,7 +584,7 @@ function Hoje({ ctx }) {
       )}
       {visiveis.map(a => {
         const k = a.residencial + '|' + a.piso;
-        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><Simbolo id={a.residencial} tam={18} />{resInfo(a.residencial).n} · {a.piso}</div>) : null;
+        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><Simbolo id={a.residencial} tam={22} /><span>{resInfo(a.residencial).n} · {a.piso}</span></div>) : null;
         return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} P={ctx.P} /></React.Fragment>;
       })}
       {visiveis.length > 0 && <p className="sv-meta">Comece sempre pelo andar mais alto.</p>}
@@ -921,7 +924,7 @@ function Planejar({ ctx }) {
       {lista.map(a => {
         const x = est(a.id), rv = reservas[a.id] || {};
         const sugere = x.status === 'livre' && x.checkin;
-        const cab = a.residencial !== grupo ? (grupo = a.residencial, <div className="sv-grp"><Simbolo id={a.residencial} tam={18} />{resInfo(a.residencial).n}</div>) : null;
+        const cab = a.residencial !== grupo ? (grupo = a.residencial, <div className="sv-grp"><Simbolo id={a.residencial} tam={22} /><span>{resInfo(a.residencial).n}</span></div>) : null;
         return (
           <React.Fragment key={a.id}>{cab}
             <div className="sv-plan">
@@ -1354,15 +1357,14 @@ const CSS = `
 .sv-counts b{display:block;font-size:24px;line-height:1}
 .sv-counts span{font-size:10.5px;font-weight:700;line-height:1.2;display:block;margin-top:4px}
 .sv-chips{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
-.sv-chip{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:9px 14px;font-weight:700;font-size:14px;min-height:44px}
+.sv-chip{box-sizing:border-box;height:46px;padding:0 6px;border:2px solid var(--line);background:var(--bg);border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden}
 .sv-chip[aria-pressed=true]{background:var(--navy);color:var(--bg);border-color:var(--navy)}
-.sv-grp{font-size:13px;font-weight:800;color:var(--mut);margin:16px 0 6px;display:flex;gap:8px;align-items:center}
-.sv-grp i,.sv-dot{width:10px;height:10px;border-radius:50%;flex:none;display:inline-block}
 .sv-simb{width:auto;display:block;flex:none;object-fit:contain}
-.sv-chip-simb{padding:6px 10px;display:flex;align-items:center;justify-content:center;min-width:48px}
-.sv-chip-simb[aria-pressed=true]{background:var(--card);border-color:var(--navy);border-width:2px}
-.sv-chip-fim{margin-left:auto}
-.sv-chips{flex-wrap:wrap;overflow:visible}
+.sv-grp>span:last-child{font-weight:800;color:var(--mut);margin-left:2px}
+.sv-simb-bg{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;padding:2px 4px;flex:none}
+.sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
+.sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
+.sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
 .sv-n{font-size:18px;font-weight:800;width:92px;flex:none}
 .sv-i{flex:1;font-size:13px;color:var(--mut);line-height:1.3}
