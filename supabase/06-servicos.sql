@@ -34,7 +34,7 @@
 -- DEPOIS DE CORRER — criar as contas da equipe (uma por pessoa):
 --   a) Supabase → Authentication → Users → "Add user" → "Create new user":
 --        E-mail: <nome>@equipe.pinheiramar.com.br   (ex.: maria@equipe…)
---        Senha:  o PIN dessa pessoa (4 a 6 números)
+--        Senha:  o PIN de 6 números dessa pessoa
 --        Marcar "Auto Confirm User".
 --      No app, a pessoa entra só com o nome (maria) e o PIN.
 --   b) Registar o nome que aparece no app:

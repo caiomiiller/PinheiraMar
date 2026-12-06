@@ -16,13 +16,15 @@ import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
   gravarLimpeza, novoAviso, resolverAviso, gravarConfig, enviarFoto, linksFotos,
-  apagarFotosAntigas, ouvirMudancas, DIAS_FOTOS,
+  apagarFotosAntigas, ouvirMudancas, equipeAPI, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
 
 /* ───────────── constantes ───────────── */
 const FUSO = 'America/Sao_Paulo';
 const hojeBR = () => new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date());
+const maisUmDia = (d) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+const modoTV = () => { try { return new URLSearchParams(window.location.search).get('servicos') === 'tv'; } catch { return false; } };
 const hm = (t) => (t ? new Date(t).toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' }) : '');
 
 const RES = {
@@ -136,6 +138,7 @@ const ICON = {
   avisos: <><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17v.5" /></>,
   guia: <><path d="M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z" /><path d="M5 17a3 3 0 013-3h11" /></>,
   planejar: <><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></>,
+  equipe: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" /><circle cx="17" cy="9" r="2.5" /><path d="M16.5 14.2c2.6.2 4.4 2 5 4.8" /></>,
 };
 
 /* ═══════════════════════ componente principal ═══════════════════════ */
@@ -194,7 +197,7 @@ function Login({ aoEntrar }) {
     setAEnviar(false);
     if (r.ok) { aoEntrar(r.sessao); return; }
     setErro({
-      nome: 'Escreva o seu nome de acesso.', pin: 'O PIN tem de 4 a 6 números.',
+      nome: 'Escreva o seu nome de acesso.', pin: 'O PIN tem 6 números.',
       credenciais: modo === 'equipe' ? 'Nome ou PIN errado. Tente de novo.' : 'E-mail ou senha errados.',
     }[r.erro] || 'Sem conexão. Verifique a internet e tente de novo.');
   };
@@ -204,13 +207,13 @@ function Login({ aoEntrar }) {
       <div className="sv-logo sv-logo-g"><Ondas /></div>
       <h1>PinheiraMar Equipe</h1>
       <p className="sv-meta">Serviços gerais · Residencial PinheiraMar e Caminho do Mar</p>
-      {MODO_DEMO && <div className="sv-demo">Demonstração: qualquer nome e PIN de 4 a 6 números entram. Para a gestão, qualquer e-mail.</div>}
+      {MODO_DEMO && <div className="sv-demo">Demonstração: qualquer nome e PIN de 6 números entram. Para a gestão, qualquer e-mail.</div>}
       <form onSubmit={enviar} className="sv-card">
         {modo === 'equipe' ? (
           <>
             <label htmlFor="sv-nome">Seu nome de acesso</label>
             <input id="sv-nome" type="text" autoComplete="username" autoCapitalize="none" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex.: maria" />
-            <label htmlFor="sv-pin">PIN</label>
+            <label htmlFor="sv-pin">PIN (6 números)</label>
             <input id="sv-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="••••••" className="sv-pin" />
           </>
         ) : (
@@ -244,6 +247,8 @@ function App({ quem, aoSair }) {
   const [dia, setDia] = useState(hojeBR);
   const [aptos, setAptos] = useState([]);
   const [reservas, setReservas] = useState({});
+  const [amanha, setAmanha] = useState({});
+  const tv = useMemo(modoTV, []);
   const [linhas, setLinhas] = useState({});
   const [avisos, setAvisos] = useState([]);
   const [config, setConfig] = useState({});
@@ -266,7 +271,7 @@ function App({ quem, aoSair }) {
     try {
       const tarefas = [];
       if (o.tudo || o.aptos) tarefas.push(carregarApartamentos().then(setAptos));
-      if (o.tudo || o.reservas) tarefas.push(carregarDia(d).then(setReservas));
+      if (o.tudo || o.reservas) tarefas.push(carregarDia(d).then(setReservas), carregarDia(maisUmDia(d)).then(setAmanha));
       if (o.tudo || o.limpeza) tarefas.push(carregarLimpeza(d).then(setLinhas));
       if (o.tudo || o.avisos) tarefas.push(carregarAvisos().then(setAvisos));
       if (o.tudo || o.config) tarefas.push(carregarConfig().then(setConfig));
@@ -329,8 +334,10 @@ function App({ quem, aoSair }) {
 
   const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
   const abertos = avisos.filter(a => !a.resolvido).length;
-  const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar']] : []);
-  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas };
+  const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
+  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha };
+
+  if (tv) return carregado ? <PainelTV ctx={ctx} erroRede={erroRede} /> : <p className="sv-carregando">Carregando…</p>;
 
   return (
     <>
@@ -349,6 +356,7 @@ function App({ quem, aoSair }) {
             : tab === 'avisos' ? <Avisos ctx={ctx} />
               : tab === 'guia' ? <Guia />
                 : tab === 'planejar' && gestao ? <Planejar ctx={ctx} />
+                  : tab === 'equipe' && gestao ? <Equipe avisar={avisar} />
                   : <Hoje ctx={ctx} />}
       </main>
       <nav className="sv-tabs">
@@ -492,7 +500,7 @@ function Apartamento({ ctx, id, voltar }) {
       <button className="sv-back" onClick={voltar}>← Voltar</button>
       <div className="sv-head"><h2>{a.nome}</h2><span className="sv-pill" style={{ background: ST[x.status].c }}>{stTexto(x)}</span></div>
       <p className="sv-meta">{meta}</p>
-      {x.checkin && <p><span className="sv-ci">Hóspede chega às 14h</span></p>}
+      {x.checkin && <p><span className="sv-ci">Hóspede chega às 14h{ctx.reservas[id]?.hospedes_chegam ? ` · ${ctx.reservas[id].hospedes_chegam} hóspedes` : ''}</span></p>}
 
       {x.status === 'livre' ? <div className="sv-card">Nada marcado hoje.{gestao && ' Marque Saída ou Vistoria na aba Planejar.'}</div>
         : x.status === 'sujo' ? (gestao ? (
@@ -755,6 +763,180 @@ function Planejar({ ctx }) {
   );
 }
 
+/* ───────────── Equipe (gestão) ───────────── */
+const ERROS_EQUIPE = {
+  nome_invalido: 'Escreva o nome da pessoa.', pin_invalido: 'O PIN tem de ter 6 números.',
+  login_existe: 'Já existe alguém com este nome de acesso. Use outro nome (ex.: maria.s).',
+  senha_recusada: 'O Supabase recusou este PIN. Tente outros 6 números.',
+  sem_service_role: 'Falta a chave de serviço do Supabase na Vercel (SUPABASE_SERVICE_ROLE_KEY).',
+  nao_autorizado: 'Entre com o login do painel para gerir a equipe.',
+  configuracao_pendente: 'Falta configurar o Supabase.',
+};
+const erroEquipe = (r) => ERROS_EQUIPE[r?.erro] || 'Sem conexão. Tente de novo.';
+
+function Equipe({ avisar }) {
+  const [pessoas, setPessoas] = useState(null);
+  const [erro, setErro] = useState('');
+  const [nome, setNome] = useState('');
+  const [pin, setPin] = useState('');
+  const [criada, setCriada] = useState(null);
+  const [trocar, setTrocar] = useState(null);   // userId
+  const [novoPin, setNovoPin] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+
+  const chamar = useCallback(async (corpo, ok) => {
+    setOcupado(true);
+    const r = await equipeAPI(corpo);
+    setOcupado(false);
+    if (r.ok) { setPessoas(r.pessoas); setErro(''); if (ok) ok(r); } else setErro(erroEquipe(r));
+    return r;
+  }, []);
+  useEffect(() => { chamar({ acao: 'listar' }); }, [chamar]);
+
+  const login = (n) => String(n || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  const quando = (t) => (t ? new Date(t).toLocaleString('pt-BR', { timeZone: FUSO, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'nunca entrou');
+  const tvUrl = `${window.location.origin}/?servicos=tv`;
+
+  return (
+    <>
+      <h2>Equipe</h2>
+      <p className="sv-meta">Quem entra no app com nome e PIN. Desativar corta o acesso na hora e guarda o histórico; dá para ativar de novo quando a pessoa voltar.</p>
+      {erro && <p className="sv-alerta" role="alert">{erro}</p>}
+      {pessoas === null && !erro && <p className="sv-meta">Carregando…</p>}
+      {(pessoas || []).map(p => (
+        <div key={p.userId} className={'sv-card sv-pessoa' + (p.ativo ? '' : ' sv-inativa')}>
+          <div className="sv-pessoa-top">
+            <span><b>{p.nome}</b><span className="sv-meta sv-bloco">Acesso: {p.login} · último acesso {quando(p.ultimoAcesso)}</span></span>
+            <button className={'sv-tg' + (p.ativo ? ' sv-ok' : '')} disabled={ocupado} aria-pressed={p.ativo}
+              onClick={() => chamar({ acao: 'ativo', userId: p.userId, ativo: !p.ativo }, () => avisar(p.ativo ? `Acesso de ${p.nome} desativado` : `Acesso de ${p.nome} ativado`))}>
+              {p.ativo ? 'Ativa' : 'Desativada'}
+            </button>
+          </div>
+          {trocar === p.userId ? (
+            <div className="sv-pinlinha">
+              <input type="text" inputMode="numeric" maxLength={6} value={novoPin} onChange={e => setNovoPin(e.target.value.replace(/\D/g, ''))} placeholder="Novo PIN (6 números)" aria-label={'Novo PIN de ' + p.nome} />
+              <button className="sv-sm" disabled={ocupado} onClick={() => chamar({ acao: 'pin', userId: p.userId, pin: novoPin }, () => { avisar('PIN trocado'); setTrocar(null); setNovoPin(''); })}>Salvar</button>
+              <button className="sv-sm" onClick={() => { setTrocar(null); setNovoPin(''); }}>Cancelar</button>
+            </div>
+          ) : <button className="sv-sm" onClick={() => { setTrocar(p.userId); setNovoPin(''); }}>Trocar PIN</button>}
+        </div>
+      ))}
+
+      <div className="sv-card">
+        <h3>Adicionar pessoa</h3>
+        <label htmlFor="sv-novo-nome" className="sv-l0">Nome</label>
+        <input id="sv-novo-nome" type="text" maxLength={40} value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex.: Maria" />
+        {login(nome) && <p className="sv-meta">Nome de acesso: <b>{login(nome)}</b></p>}
+        <label htmlFor="sv-novo-pin">PIN (6 números)</label>
+        <input id="sv-novo-pin" type="text" inputMode="numeric" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="Ex.: 482913" />
+        <button className="sv-big" disabled={ocupado} onClick={() => chamar({ acao: 'criar', nome, pin }, (r) => { setCriada({ nome: nome.trim(), login: r.login, pin }); setNome(''); setPin(''); avisar('Pessoa adicionada'); })}>Adicionar</button>
+        {criada && <div className="sv-nota sv-nota-ok">Pronto. Passe para {criada.nome}: nome de acesso <b>{criada.login}</b> e PIN <b>{criada.pin}</b>.</div>}
+      </div>
+
+      <div className="sv-card">
+        <h3>Painel para TV</h3>
+        <p className="sv-meta">Abra este endereço no navegador da TV (ou num computador ligado a ela) e entre uma vez com uma conta da equipe. A tela atualiza sozinha e não apaga.</p>
+        <p className="sv-tvurl">{tvUrl}</p>
+        <a className="sv-big sv-l sv-a" href="/?servicos=tv">Abrir o painel da TV aqui</a>
+      </div>
+    </>
+  );
+}
+
+/* ───────────── Painel de TV (?servicos=tv) ───────────── */
+function PainelTV({ ctx, erroRede }) {
+  const { aptos, est, reservas, amanha, avisos, config, dia } = ctx;
+  const [agora, setAgora] = useState(() => new Date());
+  const [cheia, setCheia] = useState(false);
+
+  useEffect(() => { const t = setInterval(() => setAgora(new Date()), 15000); return () => clearInterval(t); }, []);
+  // manter a tela acesa (onde o navegador permite)
+  useEffect(() => {
+    let trava = null;
+    const pedir = async () => { try { trava = await navigator.wakeLock?.request('screen'); } catch { /* sem suporte */ } };
+    const aoVoltar = () => { if (document.visibilityState === 'visible') pedir(); };
+    pedir();
+    document.addEventListener('visibilitychange', aoVoltar);
+    const fs = () => setCheia(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', fs);
+    return () => { document.removeEventListener('visibilitychange', aoVoltar); document.removeEventListener('fullscreenchange', fs); trava?.release?.().catch?.(() => {}); };
+  }, []);
+
+  const lista = aptos.map(a => ({ ...a, x: est(a.id) }));
+  const n = (...s) => lista.filter(a => s.includes(a.x.status)).length;
+  const residenciais = [...new Set(aptos.map(a => a.residencial))];
+  const recado = config.recado && config.recado.dia === dia ? config.recado.texto : '';
+  const nomeDe = (id) => aptos.find(a => a.id === id)?.nome || id;
+  const ordemPiso = (a, b) => nivelPiso(b.piso) - nivelPiso(a.piso) || a.ordem - b.ordem;
+  const saidas = lista.filter(a => reservas[a.id]?.saida || (a.x.tipo === 'limpeza' && a.x.status !== 'livre')).sort(ordemPiso);
+  const chegadas = lista.filter(a => a.x.checkin).sort(ordemPiso);
+  const amanhaSai = Object.values(amanha).filter(r => r.saida).map(r => r.apto_id);
+  const amanhaChega = Object.values(amanha).filter(r => r.checkin);
+  const abertos = avisos.filter(v => !v.resolvido).slice(0, 4);
+  const data0 = agora.toLocaleDateString('pt-BR', { timeZone: FUSO, weekday: 'long', day: 'numeric', month: 'long' });
+  const data = data0.charAt(0).toUpperCase() + data0.slice(1);
+  const chegada = (x) => (x.status === 'pronto' ? ['Pronto', ST.pronto.c] : x.status === 'livre' ? ['Sem tarefa', ST.livre.c] : ['Falta', ST.limpando.c]);
+
+  return (
+    <div className="tv">
+      <header className="tv-top">
+        <div className="sv-logo"><Ondas /></div>
+        <div className="tv-tit"><h1>Serviços de hoje</h1><span>{data}</span></div>
+        <div className="tv-counts">
+          {[['sujo', ['sujo'], 'Esperando saída'], ['liberado', ['liberado', 'vistoria'], 'Pode começar'], ['limpando', ['limpando', 'ajustar'], 'Fazendo'], ['fotos', ['fotos'], 'Para aprovar'], ['pronto', ['pronto'], 'Prontos']]
+            .map(([k, s, t]) => <div key={k} style={{ background: ST[k].c }}><b>{n(...s)}</b><span>{t}</span></div>)}
+        </div>
+        <div className="tv-hora">{agora.toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' })}</div>
+      </header>
+      {(recado || erroRede) && <div className={'tv-recado' + (erroRede ? ' tv-erro' : '')}>{erroRede ? 'Sem conexão com os dados — pode estar desatualizado.' : <><b>Recado:</b> {recado}</>}</div>}
+
+      <main className="tv-main">
+        {residenciais.map(r => {
+          const grupo = lista.filter(a => a.residencial === r).sort(ordemPiso);
+          return (
+            <section key={r} className="tv-res">
+              <h2><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h2>
+              <div className="tv-grid">
+                {grupo.map(a => {
+                  const x = a.x, P = passosDe(x), feitos = x.passos.filter(Boolean).length, cor = ST[x.status].c;
+                  return (
+                    <div key={a.id} className={'tv-apt' + (x.status === 'livre' ? ' tv-livre' : '')} style={{ borderColor: cor, background: x.status === 'livre' ? undefined : cor + '26' }}>
+                      <div className="tv-apt-top"><b>{a.nome}</b>{x.checkin && <span className="sv-ci">14h</span>}</div>
+                      <div className="tv-piso">{a.piso}</div>
+                      <div className="tv-st" style={{ color: x.status === 'livre' ? undefined : cor }}>{stTexto(x)}</div>
+                      {x.status === 'limpando' && <div className="tv-bar"><i style={{ width: `${(feitos / P.length) * 100}%`, background: cor }} /></div>}
+                      <div className="tv-info">
+                        {x.status === 'limpando' ? `${feitos}/${P.length} · ${x.resp || ''}` : x.status === 'pronto' && x.fim ? `Pronto ${hm(x.fim)}` : x.status === 'liberado' && x.liberado_em ? `Saiu ${hm(x.liberado_em)}` : x.resp || ''}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </main>
+
+      <aside className="tv-side">
+        <section><h3>Saídas hoje <span>{saidas.length}</span></h3>
+          {saidas.length ? <ul>{saidas.map(a => <li key={a.id}><b>{a.nome}</b><span className="tv-pill" style={{ background: ST[a.x.status].c }}>{stTexto(a.x)}</span></li>)}</ul> : <p>Nenhuma.</p>}</section>
+        <section><h3>Chegadas hoje · 14h <span>{chegadas.length}</span></h3>
+          {chegadas.length ? <ul>{chegadas.map(a => <li key={a.id}><b>{a.nome}</b>{reservas[a.id]?.hospedes_chegam ? <em>{reservas[a.id].hospedes_chegam} hósp.</em> : null}<span className="tv-pill" style={{ background: chegada(a.x)[1] }}>{chegada(a.x)[0]}</span></li>)}</ul> : <p>Nenhuma.</p>}</section>
+        <section><h3>Amanhã</h3>
+          <p><b>Saídas:</b> {amanhaSai.length ? amanhaSai.map(nomeDe).join(', ') : 'nenhuma'}</p>
+          <p><b>Chegadas:</b> {amanhaChega.length ? amanhaChega.map(r => nomeDe(r.apto_id) + (r.hospedes_chegam ? ` (${r.hospedes_chegam})` : '')).join(', ') : 'nenhuma'}</p></section>
+        {abertos.length > 0 && <section><h3>Avisos abertos <span>{avisos.filter(v => !v.resolvido).length}</span></h3>
+          <ul>{abertos.map(v => <li key={v.id} className="tv-aviso"><b>{v.onde}</b> {v.oque}</li>)}</ul></section>}
+      </aside>
+
+      <div className="tv-rodape">
+        {!cheia && <button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>Tela cheia</button>}
+        <a href="/?servicos">Sair do modo TV</a>
+      </div>
+    </div>
+  );
+}
+
 /* ───────────── Guia ───────────── */
 function Guia() {
   return (
@@ -887,5 +1069,48 @@ const CSS = `
 .sv-lbnav button{min-width:64px;min-height:48px;border-radius:12px;border:0;background:#222;color:#fff;font-weight:800;font-size:16px;padding:0 16px}
 .sv-lbnav .sv-seta2{font-size:24px}.sv-lbnav button:disabled{opacity:.3}
 .sv-lbok{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 14px 12px}.sv-lbok .sv-big{margin-top:0}
+.sv-pessoa-top{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.sv-inativa{opacity:.6}
+.sv-pinlinha{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}.sv-pinlinha input{flex:1;min-width:150px}.sv-pinlinha .sv-sm{margin-top:0}
+.sv-nota-ok{background:rgba(31,138,76,.12);border-left-color:var(--ok)}
+.sv-tvurl{font-weight:800;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
+.sv-a{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
+.tv{--tbg:#0c141c;--tcard:#16212c;--tink:#f1f5f9;--tmut:#9fb0c0;position:fixed;inset:0;background:var(--tbg);color:var(--tink);display:grid;
+  grid-template-columns:minmax(0,1fr) clamp(280px,24vw,520px);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top top" "rec rec" "main side";
+  font:clamp(14px,1.05vw,26px)/1.35 Montserrat,system-ui,sans-serif;overflow:hidden;cursor:default}
+.tv-top{grid-area:top;display:flex;align-items:center;gap:1.2vw;padding:1vw 1.6vw;border-bottom:1px solid #223041}
+.tv .sv-logo{width:clamp(36px,3vw,72px);height:clamp(36px,3vw,72px)}
+.tv-tit h1{margin:0;font-size:clamp(20px,1.9vw,48px);line-height:1.05;font-weight:800}.tv-tit span{color:var(--tmut)}
+.tv-counts{display:flex;gap:.6vw;margin-left:auto}
+.tv-counts div{border-radius:.8vw;padding:.4vw 1vw;text-align:center;color:#fff;min-width:6vw}
+.tv-counts b{display:block;font-size:clamp(20px,2.2vw,56px);line-height:1}.tv-counts span{font-size:.72em;font-weight:700}
+.tv-hora{font-size:clamp(28px,3.4vw,90px);font-weight:800;font-variant-numeric:tabular-nums;margin-left:1vw}
+.tv-recado{grid-area:rec;background:#1d3a55;padding:.6vw 1.6vw;font-size:1.15em}.tv-erro{background:#7a2a14}
+.tv-main{grid-area:main;overflow:auto;padding:1vw 1.6vw;display:flex;flex-direction:column;gap:1vw}
+.tv-res h2{display:flex;align-items:center;gap:.6vw;font-size:1.3em;margin:0 0 .6vw;color:var(--tink)}
+.tv-res h2 i{width:.8em;height:.8em;border-radius:50%}
+.tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(140px,10.5vw,280px),1fr));gap:.7vw}
+.tv-apt{background:var(--tcard);border-radius:.9vw;padding:.7vw .8vw;border-left:.45vw solid;min-height:7vw;display:flex;flex-direction:column;gap:.15vw}
+.tv-livre{opacity:.38;border-left-color:#3a4a5c!important}
+.tv-apt-top{display:flex;justify-content:space-between;align-items:center;gap:.4vw}.tv-apt-top b{font-size:1.45em;line-height:1.1}
+.tv .sv-ci{font-size:.75em;padding:.1em .4em}
+.tv-piso{color:var(--tmut);font-size:.8em}
+.tv-st{font-weight:800;font-size:1.05em}
+.tv-bar{height:.45vw;min-height:5px;border-radius:99px;background:#2a3846;overflow:hidden}.tv-bar i{display:block;height:100%}
+.tv-info{color:var(--tmut);font-size:.82em;margin-top:auto}
+.tv-side{grid-area:side;border-left:1px solid #223041;padding:1vw 1.2vw;overflow:auto;display:flex;flex-direction:column;gap:1.1vw}
+.tv-side h3{margin:0 0 .4vw;font-size:1.1em;display:flex;justify-content:space-between}.tv-side h3 span{color:var(--tmut)}
+.tv-side ul{list-style:none;margin:0;padding:0}.tv-side li{display:flex;align-items:center;gap:.6vw;padding:.35vw 0;border-bottom:1px solid #223041}
+.tv-side li b{flex:1}.tv-side li em{color:var(--tmut);font-style:normal;font-size:.85em}
+.tv-side p{margin:.2vw 0;color:var(--tink)}
+.tv-pill{border-radius:99px;padding:.15em .6em;font-size:.75em;font-weight:800;color:#fff;white-space:nowrap}
+.tv-aviso{display:block!important;font-size:.9em}
+.tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
+.tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
+@media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main" "side";overflow:visible;font-size:15px}
+  .tv-top{flex-wrap:wrap;padding:12px}.tv-counts{order:3;width:100%;margin:0}.tv-counts div{flex:1;min-width:0;padding:6px 2px;border-radius:10px}
+  .tv-hora{margin-left:auto}.tv-main,.tv-side{padding:12px;overflow:visible}.tv-side{border-left:0;border-top:1px solid #223041}
+  .tv-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.tv-apt{border-radius:12px;padding:10px;border-left-width:6px;min-height:0}
+  .tv-res h2{gap:8px;margin-bottom:8px}.tv-side li{gap:8px;padding:6px 0}.tv-rodape{position:static;padding:12px;opacity:1}}
 @media (prefers-reduced-motion:reduce){.sv *{transition:none!important;animation:none!important}}
 `;

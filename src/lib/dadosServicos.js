@@ -10,7 +10,7 @@
 //   check-out realizado, piso e camas — sem nomes, telefones nem valores.
 // • Sessão própria (storageKey diferente do painel): a gestão pode estar
 //   ligada nos dois ao mesmo tempo.
-// • Login da equipe: nome + PIN de 4 a 6 números. Por baixo é um utilizador do
+// • Login da equipe: nome + PIN de 6 números. Por baixo é um utilizador do
 //   Supabase Auth com e-mail <nome>@equipe.pinheiramar.com.br.
 //
 // Modo demonstração (npm run dev sem Supabase, ou VITE_MODO_DEMO=1): tudo
@@ -37,8 +37,16 @@ export const nomeParaLogin = (nome) => String(nome || '')
   .toLowerCase().replace(/[^a-z0-9._-]/g, '');
 
 /* ───────────── demonstração ───────────── */
+// guardado neste navegador (só na demonstração) para sobreviver a recarregar
+const CHAVE_DEMO = 'pm_servicos_demo';
 const demo = { sessao: null, linhas: {}, avisos: [], config: {}, fotos: {}, ouvintes: new Set() };
-const avisarDemo = (tabela) => demo.ouvintes.forEach(cb => cb(tabela));
+if (MODO_DEMO) {
+  try { Object.assign(demo, JSON.parse(localStorage.getItem(CHAVE_DEMO) || '{}')); } catch { /* ignora */ }
+}
+const avisarDemo = (tabela) => {
+  try { const { sessao, linhas, avisos, config } = demo; localStorage.setItem(CHAVE_DEMO, JSON.stringify({ sessao, linhas, avisos, config })); } catch { /* ignora */ }
+  demo.ouvintes.forEach(cb => cb(tabela));
+};
 
 /* ───────────── sessão ───────────── */
 export async function sessaoAtual() {
@@ -56,6 +64,7 @@ export async function aoMudarSessao(cb) {
 async function entrarCom(email, senha) {
   if (MODO_DEMO) {
     demo.sessao = { user: { id: 'demo', email }, demo: true };
+    avisarDemo('sessao');
     return { ok: true, sessao: demo.sessao };
   }
   const { data, error } = await (await sb()).auth.signInWithPassword({ email, password: senha });
@@ -66,7 +75,7 @@ async function entrarCom(email, senha) {
 export function entrarEquipe(nome, pin) {
   const login = nomeParaLogin(nome);
   if (!login) return Promise.resolve({ ok: false, erro: 'nome' });
-  if (!/^\d{4,6}$/.test(String(pin || ''))) return Promise.resolve({ ok: false, erro: 'pin' });
+  if (!/^\d{6}$/.test(String(pin || ''))) return Promise.resolve({ ok: false, erro: 'pin' });
   return entrarCom(`${login}@${DOMINIO_EQUIPE}`, String(pin));
 }
 
@@ -75,7 +84,7 @@ export function entrarGestao(email, senha) {
 }
 
 export async function sair() {
-  if (MODO_DEMO) { demo.sessao = null; return; }
+  if (MODO_DEMO) { demo.sessao = null; avisarDemo('sessao'); return; }
   await (await sb()).auth.signOut().catch(() => {});
 }
 
@@ -121,9 +130,9 @@ export async function carregarDia(dia) {
     for (const r of d.reservas || []) {
       if (!r.apartamentoId || r.status === 'cancelada' || r.status === 'bloqueio') continue;
       if (r.checkOut !== dia && r.checkIn !== dia) continue;
-      const x = m[r.apartamentoId] || (m[r.apartamentoId] = { apto_id: r.apartamentoId, saida: false, checkout_realizado: false, checkin: false });
+      const x = m[r.apartamentoId] || (m[r.apartamentoId] = { apto_id: r.apartamentoId, saida: false, checkout_realizado: false, checkin: false, hospedes_chegam: 0 });
       if (r.checkOut === dia) { x.saida = true; if (r.checkoutRealizado) x.checkout_realizado = true; }
-      if (r.checkIn === dia) x.checkin = true;
+      if (r.checkIn === dia) { x.checkin = true; x.hospedes_chegam += (Number(r.adultos) || 0) + (Number(r.criancas) || 0); }
     }
     linhas = Object.values(m);
   } else {
@@ -237,6 +246,42 @@ export async function apagarFotosAntigas(hoje) {
     }
   }
   return apagadas;
+}
+
+/* ───────────── equipe (gestão: adicionar, trocar PIN, ativar/desativar) ───────────── */
+// Pelo servidor (/api/admin/equipe), porque criar contas e trocar senhas no
+// Supabase Auth exige a chave de serviço, que nunca vem para o navegador.
+const demoEquipe = [
+  { userId: 'd1', nome: 'Juliana', login: 'juliana', ativo: true, ultimoAcesso: null },
+  { userId: 'd2', nome: 'Tiago', login: 'tiago', ativo: true, ultimoAcesso: null },
+];
+export async function equipeAPI(corpo) {
+  if (MODO_DEMO) {
+    if (corpo.acao === 'criar') {
+      const login = nomeParaLogin(corpo.nome);
+      if (!login) return { ok: false, erro: 'nome_invalido' };
+      if (!/^\d{6}$/.test(String(corpo.pin || ''))) return { ok: false, erro: 'pin_invalido' };
+      if (demoEquipe.some(p => p.login === login)) return { ok: false, erro: 'login_existe', login };
+      demoEquipe.push({ userId: 'd' + Date.now(), nome: corpo.nome.trim(), login, ativo: true, ultimoAcesso: null });
+      return { ok: true, login, pessoas: demoEquipe.map(p => ({ ...p })) };
+    }
+    if (corpo.acao === 'ativo') { const p = demoEquipe.find(x => x.userId === corpo.userId); if (p) p.ativo = !!corpo.ativo; }
+    if (corpo.acao === 'pin' && !/^\d{6}$/.test(String(corpo.pin || ''))) return { ok: false, erro: 'pin_invalido' };
+    return { ok: true, pessoas: demoEquipe.map(p => ({ ...p })) };
+  }
+  const { data } = await (await sb()).auth.getSession();
+  const token = data?.session?.access_token;
+  if (!token) return { ok: false, erro: 'nao_autorizado' };
+  try {
+    const r = await fetch('/api/admin/equipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(corpo),
+    });
+    return await r.json().catch(() => ({ ok: false, erro: 'servico_indisponivel' }));
+  } catch {
+    return { ok: false, erro: 'rede' };
+  }
 }
 
 /* ───────────── tempo real ───────────── */
