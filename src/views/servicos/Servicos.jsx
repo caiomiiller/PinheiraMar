@@ -71,7 +71,29 @@ const PASSOS_V = [
   ['Funcionamento', 'Luzes, ar-condicionado, TV e controles. Chuveiro esquenta.', '#c99400'],
   ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Tirar as 4 fotos.', '#16324f'],
 ];
-const passosDe = (x) => (x.tipo === 'vistoria' ? PASSOS_V : PASSOS);
+// Passo a passo da limpeza e da vistoria: a gestão edita no Guia (guardado em
+// limpeza_config 'passos' e 'vistoria'); sem edição, valem os de cima.
+const P_PADRAO = { limpeza: PASSOS, vistoria: PASSOS_V };
+const lerPassos = (v, padrao) => {
+  const l = Array.isArray(v?.itens) ? v.itens.filter(i => i && String(i.titulo || '').trim()) : [];
+  return l.length ? l.map(i => [String(i.titulo).trim(), String(i.texto || '').trim(), i.cor || '#5b6b7a']) : padrao;
+};
+const passosConfig = (config) => ({ limpeza: lerPassos(config.passos, PASSOS), vistoria: lerPassos(config.vistoria, PASSOS_V) });
+const passosDe = (x, P = P_PADRAO) => (x.tipo === 'vistoria' ? P.vistoria : P.limpeza);
+// mantém o que já foi marcado quando a gestão muda o número de passos
+const ajustar = (arr, n) => Array.from({ length: n }, (_, i) => (Array.isArray(arr) && arr[i] ? 1 : 0));
+const CORES_PASSO = [['#5b6b7a', 'Cinza'], ['#2f6fd6', 'Azul'], ['#d1301b', 'Vermelho'], ['#1f8a4c', 'Verde'], ['#c99400', 'Amarelo'], ['#16324f', 'Marinho'], ['#7a4fd0', 'Roxo']];
+const GUIA_PADRAO = [
+  { titulo: 'Cor de cada pano', linhas: ['Vermelho · banheiro', 'Azul · quarto', 'Verde · cozinha', 'Amarelo · chão'] },
+  { titulo: 'Regras de ouro', linhas: ['Sempre a mesma ordem. O passo a passo manda.', 'Começar pelo andar mais alto.', 'Nunca misturar produtos. Frasco sem rótulo não se usa.', 'Balde sobe vazio e enche na pia do apartamento.', 'Sacos de lixo e roupa ficam na porta e descem no fim do andar.', 'Objeto esquecido vai para a caixa de achados.', 'Corrimão sempre. Calçado antiderrapante e luvas.', 'Pronto só depois das 4 fotos aprovadas.'] },
+  { titulo: 'Sentiu dor, tontura ou caiu?', linhas: ['Pare na hora e avise a gestão. Ninguém fica sem atendimento.'] },
+  { titulo: 'Adicionar à tela do celular', linhas: ['No Chrome: menu ⋮ → "Adicionar à tela inicial".', 'No iPhone: botão compartilhar → "Adicionar à Tela de Início".', 'O app abre direto, sem digitar o endereço.'] },
+];
+const lerGuia = (v) => {
+  const l = Array.isArray(v?.topicos) ? v.topicos.filter(t => t && String(t.titulo || '').trim()) : [];
+  return l.length ? l.map(t => ({ titulo: String(t.titulo).trim(), linhas: (Array.isArray(t.linhas) ? t.linhas : []).map(String).filter(x => x.trim()) })) : GUIA_PADRAO;
+};
+const lerKit = (v) => (Array.isArray(v?.itens) && v.itens.length ? v.itens.map(String) : KIT_PADRAO);
 const FOTOS = ['Quarto (cama)', 'Banheiro', 'Cozinha', 'Chão'];
 const KIT_PADRAO = [
   'Panos das 4 cores (vermelho, azul, verde, amarelo)', 'Pano de pó', 'Esponja e escova do banheiro',
@@ -93,25 +115,24 @@ const somaCamas = (camas) => {
   return t;
 };
 
-const vazio = (tipo = 'limpeza') => ({
-  tipo, status: 'livre', passos: Array((tipo === 'vistoria' ? PASSOS_V : PASSOS).length).fill(0),
+const vazio = (tipo = 'limpeza', P = P_PADRAO) => ({
+  tipo, status: 'livre', passos: Array((tipo === 'vistoria' ? P.vistoria : P.limpeza).length).fill(0),
   fotos: ['', '', '', ''], checkin: null, resp: null, nota: null, inicio: null, fim: null, liberado_em: null,
 });
 
 // junta o que veio das reservas com o registo do dia (o registo manda)
-function estadoEfetivo(linha, reserva) {
+function estadoEfetivo(linha, reserva, P = P_PADRAO) {
   const rv = reserva || {};
   if (linha) {
     let status = linha.status;
     if (status === 'sujo' && rv.checkout_realizado) status = 'liberado';
     const tipo = linha.tipo || 'limpeza';
-    const passos = Array.isArray(linha.passos) && linha.passos.length === (tipo === 'vistoria' ? PASSOS_V : PASSOS).length
-      ? linha.passos : vazio(tipo).passos;
+    const passos = ajustar(linha.passos, (tipo === 'vistoria' ? P.vistoria : P.limpeza).length);
     const fotos = Array.isArray(linha.fotos) ? [0, 1, 2, 3].map(i => linha.fotos[i] || '') : ['', '', '', ''];
-    return { ...vazio(tipo), ...linha, tipo, status, passos, fotos, checkin: linha.checkin ?? !!rv.checkin, existe: true, saidaPainel: !!rv.checkout_realizado };
+    return { ...vazio(tipo, P), ...linha, tipo, status, passos, fotos, checkin: linha.checkin ?? !!rv.checkin, existe: true, saidaPainel: !!rv.checkout_realizado };
   }
-  if (rv.saida) return { ...vazio(), status: rv.checkout_realizado ? 'liberado' : 'sujo', checkin: !!rv.checkin, existe: false, saidaPainel: !!rv.checkout_realizado };
-  return { ...vazio(), checkin: !!rv.checkin, existe: false };
+  if (rv.saida) return { ...vazio('limpeza', P), status: rv.checkout_realizado ? 'liberado' : 'sujo', checkin: !!rv.checkin, existe: false, saidaPainel: !!rv.checkout_realizado };
+  return { ...vazio('limpeza', P), checkin: !!rv.checkin, existe: false };
 }
 
 // reduz a foto antes de enviar (celulares fazem fotos de 4–10 MB)
@@ -314,11 +335,12 @@ function App({ quem, aoSair }) {
     apagarFotosAntigas(hojeBR()).catch(e => console.warn('[servicos] limpeza de fotos', e));
   }, [gestao]);
 
-  const est = useCallback((id) => estadoEfetivo(linhas[id], reservas[id]), [linhas, reservas]);
+  const P = useMemo(() => passosConfig(config), [config]);
+  const est = useCallback((id) => estadoEfetivo(linhas[id], reservas[id], P), [linhas, reservas, P]);
 
   // grava um apartamento: atualiza já na tela e depois no servidor
   const salvar = useCallback(async (aptoId, campos, msg) => {
-    const atual = estadoEfetivo(linhas[aptoId], reservas[aptoId]);
+    const atual = estadoEfetivo(linhas[aptoId], reservas[aptoId], P);
     const base = atual.existe ? {} : { tipo: atual.tipo, status: atual.status, passos: atual.passos, fotos: atual.fotos };
     const enviar = { ...base, ...campos };
     setLinhas(l => ({ ...l, [aptoId]: { ...(l[aptoId] || { dia, apto_id: aptoId }), ...enviar } }));
@@ -330,12 +352,12 @@ function App({ quem, aoSair }) {
       avisar('Não foi possível salvar. Tente de novo.');
       recarregar({ limpeza: true });
     }
-  }, [linhas, reservas, dia, avisar, recarregar]);
+  }, [linhas, reservas, dia, avisar, recarregar, P]);
 
   const abrir = (id) => { setAptoAberto(id); window.scrollTo(0, 0); };
   const abertos = avisos.filter(a => !a.resolvido).length;
   const tabs = [['hoje', 'Hoje'], ['avisos', 'Avisos'], ['guia', 'Guia']].concat(gestao ? [['planejar', 'Planejar'], ['equipe', 'Equipe']] : []);
-  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha };
+  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha, P };
 
   if (tv) return carregado ? <PainelTV ctx={ctx} erroRede={erroRede} /> : <p className="sv-carregando">Carregando…</p>;
 
@@ -354,7 +376,7 @@ function App({ quem, aoSair }) {
         {!carregado ? <p className="sv-meta">Carregando…</p>
           : aptoAberto ? <Apartamento ctx={ctx} id={aptoAberto} voltar={() => setAptoAberto(null)} />
             : tab === 'avisos' ? <Avisos ctx={ctx} />
-              : tab === 'guia' ? <Guia />
+              : tab === 'guia' ? <Guia ctx={ctx} />
                 : tab === 'planejar' && gestao ? <Planejar ctx={ctx} />
                   : tab === 'equipe' && gestao ? <Equipe avisar={avisar} />
                   : <Hoje ctx={ctx} />}
@@ -412,7 +434,7 @@ function Hoje({ ctx }) {
         return pode.length > 0 && (
           <div className="sv-card sv-destaque">
             <h3>Pode começar agora</h3>
-            {pode.map(a => <LinhaApto key={a.id} a={a} abrir={abrir} />)}
+            {pode.map(a => <LinhaApto key={a.id} a={a} abrir={abrir} P={ctx.P} />)}
           </div>
         );
       })()}
@@ -430,15 +452,15 @@ function Hoje({ ctx }) {
       {visiveis.map(a => {
         const k = a.residencial + '|' + a.piso;
         const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><i style={{ background: resInfo(a.residencial).c }} />{resInfo(a.residencial).n} · {a.piso}</div>) : null;
-        return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} /></React.Fragment>;
+        return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} P={ctx.P} /></React.Fragment>;
       })}
       {visiveis.length > 0 && <p className="sv-meta">Comece sempre pelo andar mais alto.</p>}
     </>
   );
 }
 
-function LinhaApto({ a, abrir }) {
-  const x = a.x, P = passosDe(x), feitos = x.passos.filter(Boolean).length;
+function LinhaApto({ a, abrir, P: PP }) {
+  const x = a.x, P = passosDe(x, PP), feitos = x.passos.filter(Boolean).length;
   const info = x.status === 'limpando' ? `${x.tipo === 'vistoria' ? 'Vistoria' : 'Passo'} ${feitos} de ${P.length}`
     : x.status === 'liberado' ? (x.liberado_em ? `Saiu às ${hm(x.liberado_em)}` : 'Check-out feito')
       : x.status === 'pronto' && x.fim ? `Pronto às ${hm(x.fim)}`
@@ -464,10 +486,10 @@ function Apartamento({ ctx, id, voltar }) {
   const [ver, setVer] = useState(null);
   const [enviando, setEnviando] = useState(-1);
   const links = useLinks(x ? x.fotos : []);
-  const kitTxt = useMemo(() => (Array.isArray(ctx.config.kit?.itens) && ctx.config.kit.itens.length ? ctx.config.kit.itens : KIT_PADRAO), [ctx.config.kit]);
+  const kitTxt = useMemo(() => lerKit(ctx.config.kit), [ctx.config.kit]);
 
   if (!a) return <><button className="sv-back" onClick={voltar}>← Voltar</button><div className="sv-card">Apartamento não encontrado.</div></>;
-  const P = passosDe(x), vist = x.tipo === 'vistoria';
+  const P = passosDe(x, ctx.P), vist = x.tipo === 'vistoria';
   const feitos = x.passos.filter(Boolean).length, nf = x.fotos.filter(Boolean).length;
   const ed = !gestao && ['limpando', 'ajustar'].includes(x.status);
   const camas = somaCamas(a.camas);
@@ -542,14 +564,14 @@ function Apartamento({ ctx, id, voltar }) {
                   <button className="sv-big" onClick={() => salvar(id, { status: 'limpando', resp: quem.nome, inicio: new Date().toISOString(), fim: null })}>{vist ? 'Comecei a vistoria' : 'Comecei este apartamento'}</button>
                 </>) : (
                 <>
-                  <h3 className="sv-h3">{vist ? 'Vistoria' : 'Minha ordem'}</h3>
+                  <h3 className="sv-h3">{vist ? 'Passo a passo da vistoria' : 'Passo a passo'}</h3>
                   <div className="sv-bar"><i style={{ width: `${(feitos / P.length) * 100}%` }} /></div>
                   <ol className="sv-passos">{P.map(([t, d, c], i) => (
                     <li key={i}><button aria-pressed={!!x.passos[i]} disabled={!ed} onClick={() => { const p = [...x.passos]; p[i] = p[i] ? 0 : 1; salvar(id, { passos: p }); }}>
                       <span className="sv-num" style={{ background: c }}>{i + 1}</span><span><span className="sv-t">{t}</span><span className="sv-d">{d}</span></span>
                     </button></li>
                   ))}</ol>
-                  {ed && vist && <button className="sv-big sv-l" onClick={() => salvar(id, { tipo: 'limpeza', passos: Array(PASSOS.length).fill(0) }, 'Agora é limpeza completa')}>Encontrei sujeira: fazer limpeza completa</button>}
+                  {ed && vist && <button className="sv-big sv-l" onClick={() => salvar(id, { tipo: 'limpeza', passos: Array(ctx.P.limpeza.length).fill(0) }, 'Agora é limpeza completa')}>Encontrei sujeira: fazer limpeza completa</button>}
 
                   <h3 className="sv-h3">As 4 fotos finais</h3>
                   <div className="sv-fotos">{FOTOS.map((f, i) => {
@@ -708,11 +730,9 @@ function Planejar({ ctx }) {
   const { aptos, est, salvar, dia, config, avisar, reservas } = ctx;
   const recadoHoje = config.recado && config.recado.dia === dia ? config.recado.texto : '';
   const [recado, setRecado] = useState(recadoHoje);
-  const kitAtual = Array.isArray(config.kit?.itens) && config.kit.itens.length ? config.kit.itens : KIT_PADRAO;
-  const [kit, setKit] = useState(kitAtual.join('\n'));
   const lista = [...aptos].sort((a, b) => (a.residencial > b.residencial ? 1 : a.residencial < b.residencial ? -1 : 0) || a.ordem - b.ordem);
 
-  const novo = (tipo, status) => ({ ...vazio(tipo), status, resp: null, nota: null, inicio: null, fim: null, liberado_em: null });
+  const novo = (tipo, status) => ({ ...vazio(tipo, ctx.P), status, resp: null, nota: null, inicio: null, fim: null, liberado_em: null });
   const togSaida = (id) => {
     const x = est(id);
     if (x.status !== 'livre' && x.tipo === 'limpeza') salvar(id, { status: 'livre' });
@@ -720,7 +740,7 @@ function Planejar({ ctx }) {
   };
   const togVistoria = (id) => {
     const x = est(id);
-    if (x.status !== 'livre' && x.tipo === 'vistoria') salvar(id, { status: 'livre', tipo: 'limpeza', passos: Array(PASSOS.length).fill(0) });
+    if (x.status !== 'livre' && x.tipo === 'vistoria') salvar(id, { status: 'livre', tipo: 'limpeza', passos: Array(ctx.P.limpeza.length).fill(0) });
     else { const { checkin, ...campos } = novo('vistoria', 'vistoria'); void checkin; salvar(id, campos); }
   };
   const togCheckin = (id) => salvar(id, { checkin: !est(id).checkin });
@@ -750,14 +770,6 @@ function Planejar({ ctx }) {
           </React.Fragment>
         );
       })}
-      <div className="sv-card" style={{ marginTop: 16 }}>
-        <label htmlFor="sv-kit" className="sv-l0">Itens do kit de limpeza (um por linha)</label>
-        <textarea id="sv-kit" rows={8} value={kit} onChange={e => setKit(e.target.value)} />
-        <button className="sv-sm" onClick={() => {
-          const itens = kit.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 30);
-          gravarConfig('kit', { itens }).then(() => avisar('Lista do kit salva')).catch(() => avisar('Não foi possível salvar'));
-        }}>Salvar lista do kit</button>
-      </div>
       <p className="sv-meta">As fotos são apagadas sozinhas depois de {DIAS_FOTOS} dias.</p>
     </>
   );
@@ -903,7 +915,7 @@ function PainelTV({ ctx, erroRede }) {
               <h2><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h2>
               <div className="tv-grid">
                 {grupo.map(a => {
-                  const x = a.x, P = passosDe(x), feitos = x.passos.filter(Boolean).length, cor = ST[x.status].c;
+                  const x = a.x, P = passosDe(x, ctx.P), feitos = x.passos.filter(Boolean).length, cor = ST[x.status].c;
                   return (
                     <div key={a.id} className={'tv-apt' + (x.status === 'livre' ? ' tv-livre' : '')} style={{ borderColor: cor, background: x.status === 'livre' ? undefined : cor + '26' }}>
                       <div className="tv-apt-top"><b>{a.nome}</b>{x.checkin && <span className="sv-ci">14h</span>}</div>
@@ -955,22 +967,128 @@ function PainelTV({ ctx, erroRede }) {
   );
 }
 
-/* ───────────── Guia ───────────── */
-function Guia() {
+/* ───────────── Guia (todos leem; a gestão edita) ───────────── */
+const COR_PALAVRA = { vermelho: '#d1301b', azul: '#2f6fd6', verde: '#1f8a4c', amarelo: '#a87b00', roxo: '#7a4fd0', laranja: '#c77700', cinza: '#5b6b7a', preto: '#14212e', rosa: '#c2185b', branco: '#8a97a5' };
+const corDaLinha = (t) => COR_PALAVRA[String(t).trim().split(/[\s·:,-]/)[0].toLowerCase()] || null;
+
+function Topico({ t }) {
+  const coloridas = t.linhas.length > 1 && t.linhas.every(corDaLinha);
+  return (
+    <div className="sv-card"><h3>{t.titulo}</h3>
+      {coloridas ? <div className="sv-cores">{t.linhas.map((l, i) => <div key={i} style={{ background: corDaLinha(l) }}>{l}</div>)}</div>
+        : t.linhas.length > 1 ? <ul className="sv-regras">{t.linhas.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          : <p className="sv-p0">{t.linhas[0]}</p>}
+    </div>
+  );
+}
+
+function ListaPassos({ titulo, P }) {
+  return (
+    <div className="sv-card"><h3>{titulo}</h3>
+      <ol className="sv-ordem">{P.map(([t, d, c], i) => (
+        <li key={i}><span className="sv-num sv-num-p" style={{ background: c }}>{i + 1}</span><span><b>{t}</b>{d && <span className="sv-d">{d}</span>}</span></li>
+      ))}</ol>
+    </div>
+  );
+}
+
+function Guia({ ctx }) {
+  const { gestao, config, P } = ctx;
+  const [editar, setEditar] = useState(false);
+  const guia = lerGuia(config.guia), kit = lerKit(config.kit);
+  if (editar && gestao) return <EditorGuia ctx={ctx} fechar={() => setEditar(false)} />;
   return (
     <>
-      <h2>Guia rápido</h2>
-      <div className="sv-card"><h3>Minha ordem</h3>
-        <ol className="sv-ordem">{PASSOS.map(([t, , c], i) => <li key={i}><span className="sv-num sv-num-p" style={{ background: c }}>{i + 1}</span>{t}</li>)}</ol></div>
-      <div className="sv-card"><h3>Cor de cada pano</h3>
-        <div className="sv-cores"><div style={{ background: '#d1301b' }}>Vermelho · banheiro</div><div style={{ background: '#2f6fd6' }}>Azul · quarto</div><div style={{ background: '#1f8a4c' }}>Verde · cozinha</div><div style={{ background: '#a87b00' }}>Amarelo · chão</div></div></div>
-      <div className="sv-card"><h3>Regras de ouro</h3><ul className="sv-regras">
-        <li>Sempre a mesma ordem. O cartão manda.</li><li>Começar pelo andar mais alto.</li><li>Nunca misturar produtos. Frasco sem rótulo não se usa.</li>
-        <li>Balde sobe vazio e enche na pia do apartamento.</li><li>Sacos de lixo e roupa ficam na porta e descem no fim do andar.</li>
-        <li>Objeto esquecido vai para a caixa de achados.</li><li>Corrimão sempre. Calçado antiderrapante e luvas.</li><li>Pronto só depois das 4 fotos aprovadas.</li>
-      </ul></div>
-      <div className="sv-card"><h3>Sentiu dor, tontura ou caiu?</h3>Pare na hora e avise a gestão. Ninguém fica sem atendimento.</div>
-      <div className="sv-card"><h3>Adicionar à tela do celular</h3><p className="sv-meta">No Chrome: menu ⋮ → "Adicionar à tela inicial". No iPhone: botão compartilhar → "Adicionar à Tela de Início". O app abre direto, sem digitar o endereço.</p></div>
+      <div className="sv-head"><h2>Guia rápido</h2>{gestao && <button className="sv-sm sv-ml" onClick={() => setEditar(true)}>Editar o guia</button>}</div>
+      <ListaPassos titulo="Passo a passo" P={P.limpeza} />
+      <ListaPassos titulo="Passo a passo da vistoria" P={P.vistoria} />
+      <div className="sv-card"><h3>Kit de limpeza</h3><ul className="sv-regras">{kit.map((k, i) => <li key={i}>{k}</li>)}</ul></div>
+      {guia.map((t, i) => <Topico key={i} t={t} />)}
+    </>
+  );
+}
+
+// editor de uma lista de passos (título, descrição, cor; subir, descer, remover)
+function EditorPassos({ titulo, inicial, padrao, salvar }) {
+  const para = (P) => P.map(([t, d, c]) => ({ titulo: t, texto: d, cor: c }));
+  const [itens, setItens] = useState(() => para(inicial));
+  const muda = (i, campo, v) => setItens(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
+  const move = (i, d) => setItens(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  return (
+    <div className="sv-card">
+      <h3>{titulo}</h3>
+      {itens.map((x, i) => (
+        <div key={i} className="sv-ed">
+          <div className="sv-ed-top">
+            <span className="sv-num sv-num-p" style={{ background: x.cor }}>{i + 1}</span>
+            <input type="text" maxLength={60} value={x.titulo} onChange={e => muda(i, 'titulo', e.target.value)} aria-label={`Título do passo ${i + 1}`} placeholder="Título do passo" />
+          </div>
+          <textarea rows={2} maxLength={200} value={x.texto} onChange={e => muda(i, 'texto', e.target.value)} aria-label={`Descrição do passo ${i + 1}`} placeholder="Descrição (o que fazer)" />
+          <div className="sv-ed-acoes">
+            <select value={x.cor} onChange={e => muda(i, 'cor', e.target.value)} aria-label={`Cor do passo ${i + 1}`}>
+              {CORES_PASSO.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+            </select>
+            <button className="sv-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Subir">↑</button>
+            <button className="sv-sm" onClick={() => move(i, 1)} disabled={i === itens.length - 1} aria-label="Descer">↓</button>
+            <button className="sv-sm sv-rm" onClick={() => setItens(l => l.filter((_, k) => k !== i))} disabled={itens.length <= 1}>Remover</button>
+          </div>
+        </div>
+      ))}
+      <button className="sv-sm" onClick={() => setItens(l => [...l, { titulo: '', texto: '', cor: '#5b6b7a' }])} disabled={itens.length >= 20}>+ Adicionar passo</button>
+      <div className="sv-ed-salvar">
+        <button className="sv-big" onClick={() => salvar({ itens: itens.filter(x => x.titulo.trim()).map(x => ({ titulo: x.titulo.trim(), texto: x.texto.trim(), cor: x.cor })) })}>Salvar {titulo.toLowerCase()}</button>
+        <button className="sv-link" onClick={() => setItens(para(padrao))}>Voltar ao padrão</button>
+      </div>
+    </div>
+  );
+}
+
+function EditorGuia({ ctx, fechar }) {
+  const { config, P, avisar } = ctx;
+  const [kit, setKit] = useState(() => lerKit(config.kit).join('\n'));
+  const [topicos, setTopicos] = useState(() => lerGuia(config.guia).map(t => ({ titulo: t.titulo, texto: t.linhas.join('\n') })));
+  const gravar = (chave, valor, msg) => gravarConfig(chave, valor).then(() => avisar(msg)).catch(() => avisar('Não foi possível salvar. Rodou o 07-servicos-ajustes.sql?'));
+  const mudaT = (i, campo, v) => setTopicos(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
+  const moveT = (i, d) => setTopicos(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
+
+  return (
+    <>
+      <div className="sv-head"><h2>Editar o guia</h2><button className="sv-sm sv-ml" onClick={fechar}>Concluir</button></div>
+      <p className="sv-meta">O que salvar aqui aparece na hora para toda a equipe: no Guia e dentro de cada apartamento. Se mudar o número de passos durante o dia, o que já foi marcado fica guardado.</p>
+
+      <EditorPassos titulo="Passo a passo" inicial={P.limpeza} padrao={PASSOS} salvar={v => gravar('passos', v, 'Passo a passo salvo')} />
+      <EditorPassos titulo="Passo a passo da vistoria" inicial={P.vistoria} padrao={PASSOS_V} salvar={v => gravar('vistoria', v, 'Passo a passo da vistoria salvo')} />
+
+      <div className="sv-card">
+        <h3>Kit de limpeza</h3>
+        <label htmlFor="sv-kit" className="sv-l0">Um item por linha</label>
+        <textarea id="sv-kit" rows={9} value={kit} onChange={e => setKit(e.target.value)} />
+        <div className="sv-ed-salvar">
+          <button className="sv-big" onClick={() => gravar('kit', { itens: kit.split('\n').map(t => t.trim()).filter(Boolean).slice(0, 30) }, 'Lista do kit salva')}>Salvar kit de limpeza</button>
+          <button className="sv-link" onClick={() => setKit(KIT_PADRAO.join('\n'))}>Voltar ao padrão</button>
+        </div>
+      </div>
+
+      <div className="sv-card">
+        <h3>Tópicos do guia</h3>
+        <p className="sv-meta">Cada tópico vira um cartão. Uma linha por item. Se todas as linhas começarem por uma cor (ex.: "Vermelho · banheiro"), o cartão aparece colorido.</p>
+        {topicos.map((t, i) => (
+          <div key={i} className="sv-ed">
+            <input type="text" maxLength={60} value={t.titulo} onChange={e => mudaT(i, 'titulo', e.target.value)} aria-label={`Título do tópico ${i + 1}`} placeholder="Título do tópico" />
+            <textarea rows={4} maxLength={1200} value={t.texto} onChange={e => mudaT(i, 'texto', e.target.value)} aria-label={`Itens do tópico ${i + 1}`} placeholder="Um item por linha" />
+            <div className="sv-ed-acoes">
+              <button className="sv-sm" onClick={() => moveT(i, -1)} disabled={i === 0} aria-label="Subir">↑</button>
+              <button className="sv-sm" onClick={() => moveT(i, 1)} disabled={i === topicos.length - 1} aria-label="Descer">↓</button>
+              <button className="sv-sm sv-rm" onClick={() => setTopicos(l => l.filter((_, k) => k !== i))}>Remover tópico</button>
+            </div>
+          </div>
+        ))}
+        <button className="sv-sm" onClick={() => setTopicos(l => [...l, { titulo: '', texto: '' }])} disabled={topicos.length >= 20}>+ Adicionar tópico</button>
+        <div className="sv-ed-salvar">
+          <button className="sv-big" onClick={() => gravar('guia', { topicos: topicos.filter(t => t.titulo.trim()).map(t => ({ titulo: t.titulo.trim(), linhas: t.texto.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 30) })) }, 'Tópicos do guia salvos')}>Salvar tópicos</button>
+          <button className="sv-link" onClick={() => setTopicos(GUIA_PADRAO.map(t => ({ titulo: t.titulo, texto: t.linhas.join('\n') })))}>Voltar ao padrão</button>
+        </div>
+      </div>
     </>
   );
 }
@@ -1076,6 +1194,14 @@ const CSS = `
 .sv-ordem{list-style:none;padding:0;margin:0}.sv-ordem li{margin-bottom:8px;display:flex;gap:10px;align-items:center;font-weight:700}
 .sv-cores{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sv-cores div{border-radius:12px;padding:12px;color:#fff;font-weight:800}
 .sv-regras{margin:0;padding-left:20px}.sv-regras li{margin-bottom:6px}
+.sv-ordem li{align-items:flex-start}.sv-ordem li>span:last-child{padding-top:3px}
+.sv-p0{margin:0}.sv-ml{margin-left:auto;margin-top:0}
+.sv-ed{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:8px}
+.sv-ed-top{display:flex;gap:10px;align-items:center}.sv-ed-top input{flex:1}
+.sv-ed-acoes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sv-ed-acoes .sv-sm{margin-top:0}
+.sv-ed-acoes select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+.sv-rm{color:#d1301b}
+.sv-ed-salvar{display:flex;flex-direction:column;align-items:center}
 .sv-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;z-index:30;max-width:90vw;text-align:center}
 .sv-lb{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
 .sv-lbtop{display:flex;align-items:center;gap:10px;padding:10px 14px;font-size:15px}.sv-lbtop span{flex:1}

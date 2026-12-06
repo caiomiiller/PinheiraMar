@@ -31,7 +31,7 @@
 -- Pode correr mais de uma vez. Corre numa transação: se algo falhar, nada
 -- muda. Para desfazer: supabase/06-servicos-desfazer.sql
 --
--- DEPOIS DE CORRER: correr também 07-servicos-ajustes.sql.
+-- DEPOIS DE CORRER: correr também 07-servicos-ajustes.sql e 08-servicos-guia.sql.
 -- A equipe gere-se no próprio app: ?servicos → aba "Equipe" (só a gestão):
 -- adicionar pessoa (nome + PIN de 6 números), trocar PIN, ativar/desativar.
 -- Por baixo, cada pessoa é um utilizador do Supabase Auth com e-mail
@@ -195,9 +195,9 @@ drop trigger if exists avisos_guarda on public.limpeza_avisos;
 create trigger avisos_guarda before insert or update on public.limpeza_avisos
   for each row execute function public.avisos_guarda();
 
--- ───────────── 4. configuração (lista do kit, recado do dia) ─────────────
+-- ───────────── 4. configuração (kit, recado, passo a passo, guia) ─────────────
 create table if not exists public.limpeza_config (
-  chave         text primary key check (chave in ('kit', 'recado')),
+  chave         text primary key check (chave in ('kit', 'recado', 'passos', 'vistoria', 'guia')),
   valor         jsonb not null,
   atualizado_em timestamptz not null default now()
 );
