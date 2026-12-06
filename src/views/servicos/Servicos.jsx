@@ -104,7 +104,7 @@ const lerGuia = (v) => {
   const l = Array.isArray(v?.topicos) ? v.topicos.filter(t => t && String(t.titulo || '').trim()) : [];
   return l.length ? l.map(t => ({ titulo: String(t.titulo).trim(), linhas: (Array.isArray(t.linhas) ? t.linhas : []).map(String).filter(x => x.trim()) })) : GUIA_PADRAO;
 };
-// tarefas do dia (fora dos apartamentos) — a gestão edita no Guia
+// tarefas do dia (fora dos apartamentos) — a gestão edita no menu Tarefas
 const TAREFAS_PADRAO = [
   'Reunião da manhã (5 minutos)', 'Corredores e escadas', 'Recepção', 'Área externa e lixeiras',
   'Lavanderia do dia anterior', 'Roupa reserva pronta para os check-ins', 'Materiais devolvidos e guardados',
@@ -474,12 +474,15 @@ function CartaoAgora({ config }) {
 }
 
 function TarefasDia({ ctx }) {
-  const { config, tarefas, tarefaFeita } = ctx;
+  const { config, tarefas, tarefaFeita, gestao } = ctx;
+  const [editar, setEditar] = useState(false);
   const lista = lerTarefas(config.tarefas);
   const feitas = lista.filter(t => tarefas[t]?.feito).length;
+  if (editar && gestao) return <EditorTarefas ctx={ctx} fechar={() => setEditar(false)} />;
   return (
     <>
       <div className="sv-head"><h2>Tarefas do dia</h2><span className="sv-meta sv-ml">{feitas} de {lista.length}</span></div>
+      {gestao && <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>Editar a lista</button>}
       <p className="sv-meta">O que não é dentro dos apartamentos. Toque para marcar quando terminar.</p>
       <div className="sv-bar"><i style={{ width: `${(feitas / lista.length) * 100}%` }} /></div>
       <div className="sv-card">
@@ -493,6 +496,50 @@ function TarefasDia({ ctx }) {
         })}</ul>
       </div>
       {feitas === lista.length && <div className="sv-nota sv-nota-ok">Todas as tarefas do dia feitas. Obrigado!</div>}
+    </>
+  );
+}
+
+// a gestão monta a lista que a equipe cumpre todos os dias
+function EditorTarefas({ ctx, fechar }) {
+  const { config, avisar } = ctx;
+  const [itens, setItens] = useState(() => lerTarefas(config.tarefas));
+  const [ocupado, setOcupado] = useState(false);
+  const muda = (i, v) => setItens(l => l.map((x, k) => (k === i ? v : x)));
+  const move = (i, d) => setItens(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const salvar = async () => {
+    const limpas = [...new Set(itens.map(t => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 25);
+    if (!limpas.length) { avisar('Escreva pelo menos uma tarefa'); return; }
+    setOcupado(true);
+    try { await gravarConfig('tarefas', { itens: limpas }); avisar('Lista de tarefas salva'); fechar(); }
+    catch { avisar('Não foi possível salvar. Tente de novo.'); }
+    finally { setOcupado(false); }
+  };
+  return (
+    <>
+      <div className="sv-head"><h2>Editar tarefas do dia</h2><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
+      <p className="sv-meta">O que a equipe deve cumprir todos os dias, fora dos apartamentos. Frases curtas, na ordem em que devem ser feitas. Ao salvar, muda na hora no celular de todos e na TV.</p>
+      <div className="sv-card">
+        {itens.map((t, i) => (
+          <div key={i} className="sv-ed sv-ed-tarefa">
+            <div className="sv-ed-top">
+              <span className="sv-num">{i + 1}</span>
+              <input type="text" maxLength={80} value={t} onChange={e => muda(i, e.target.value)} aria-label={`Tarefa ${i + 1}`} placeholder="Ex.: Varrer a calçada" />
+            </div>
+            <div className="sv-ed-acoes">
+              <button className="sv-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Subir">↑</button>
+              <button className="sv-sm" onClick={() => move(i, 1)} disabled={i === itens.length - 1} aria-label="Descer">↓</button>
+              <button className="sv-sm sv-rm" onClick={() => setItens(l => l.filter((_, k) => k !== i))} disabled={itens.length <= 1}>Remover</button>
+            </div>
+          </div>
+        ))}
+        <button className="sv-sm" onClick={() => setItens(l => [...l, ''])} disabled={itens.length >= 25}>+ Adicionar tarefa</button>
+        <p className="sv-meta">Se mudar o texto de uma tarefa já marcada hoje, ela volta a aparecer como não feita.</p>
+        <div className="sv-ed-salvar">
+          <button className="sv-big" onClick={salvar} disabled={ocupado}>{ocupado ? 'Salvando…' : 'Salvar lista'}</button>
+          <button className="sv-link" onClick={() => setItens([...TAREFAS_PADRAO])}>Voltar ao padrão</button>
+        </div>
+      </div>
     </>
   );
 }
@@ -1223,7 +1270,6 @@ function Guia({ ctx }) {
       <ListaPassos titulo="Passo a passo da vistoria" P={P.vistoria} />
       <div className="sv-card"><h3>Seu dia</h3><ul className="sv-dia">{lerAgora(config.agora).map((f, i) => <li key={i}><b>{hh(f.inicio)}–{hh(f.fim)}</b><span>{f.texto}</span></li>)}</ul></div>
       <div className="sv-card"><h3>Kit de limpeza</h3><ul className="sv-regras">{kit.map((k, i) => <li key={i}>{k}</li>)}</ul></div>
-      <div className="sv-card"><h3>Tarefas do dia</h3><ul className="sv-regras">{lerTarefas(config.tarefas).map((k, i) => <li key={i}>{k}</li>)}</ul></div>
       {guia.map((t, i) => <Topico key={i} t={t} />)}
     </>
   );
@@ -1268,7 +1314,6 @@ function EditorPassos({ titulo, inicial, padrao, salvar }) {
 function EditorGuia({ ctx, fechar }) {
   const { config, P, avisar } = ctx;
   const [kit, setKit] = useState(() => lerKit(config.kit).join('\n'));
-  const [tarefasTxt, setTarefasTxt] = useState(() => lerTarefas(config.tarefas).join('\n'));
   const [faixas, setFaixas] = useState(() => lerAgora(config.agora).map(f => ({ ...f })));
   const mudaF = (i, campo, v) => setFaixas(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const [topicos, setTopicos] = useState(() => lerGuia(config.guia).map(t => ({ titulo: t.titulo, texto: t.linhas.join('\n') })));
@@ -1306,16 +1351,6 @@ function EditorGuia({ ctx, fechar }) {
             gravar('agora', { faixas: ok }, 'Horários salvos');
           }}>Salvar horários</button>
           <button className="sv-link" onClick={() => setFaixas(AGORA_PADRAO.map(f => ({ ...f })))}>Voltar ao padrão</button>
-        </div>
-      </div>
-
-      <div className="sv-card">
-        <h3>Tarefas do dia</h3>
-        <label htmlFor="sv-tarefas" className="sv-l0">Uma tarefa por linha (fora dos apartamentos)</label>
-        <textarea id="sv-tarefas" rows={7} value={tarefasTxt} onChange={e => setTarefasTxt(e.target.value)} />
-        <div className="sv-ed-salvar">
-          <button className="sv-big" onClick={() => gravar('tarefas', { itens: tarefasTxt.split('\n').map(t => t.trim().slice(0, 80)).filter(Boolean).slice(0, 25) }, 'Tarefas salvas')}>Salvar tarefas</button>
-          <button className="sv-link" onClick={() => setTarefasTxt(TAREFAS_PADRAO.join('\n'))}>Voltar ao padrão</button>
         </div>
       </div>
 
@@ -1398,6 +1433,8 @@ const CSS = `
 .sv-simb-bg{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;padding:2px 4px;flex:none}
 .sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
 .sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
+.sv-ed-abrir{margin:0 0 10px}
+.sv-ed-tarefa .sv-num{background:var(--navy);width:34px;height:34px;font-size:16px}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
