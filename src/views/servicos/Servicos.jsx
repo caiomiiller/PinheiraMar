@@ -104,22 +104,35 @@ const lerGuia = (v) => {
   const l = Array.isArray(v?.topicos) ? v.topicos.filter(t => t && String(t.titulo || '').trim()) : [];
   return l.length ? l.map(t => ({ titulo: String(t.titulo).trim(), linhas: (Array.isArray(t.linhas) ? t.linhas : []).map(String).filter(x => x.trim()) })) : GUIA_PADRAO;
 };
-// tarefas do dia (fora dos apartamentos) — a gestão edita no menu Tarefas
-const TAREFAS_PADRAO = [
-  'Reunião da manhã (5 minutos)', 'Corredores e escadas', 'Recepção', 'Área externa e lixeiras',
-  'Lavanderia do dia anterior', 'Roupa reserva pronta para os check-ins', 'Materiais devolvidos e guardados',
+// "Seu dia": blocos de horário, cada um com uma frase (cartão "Agora") e as tarefas
+// do bloco (fora dos apartamentos) — a gestão edita no menu Tarefas
+const DIA_PADRAO = [
+  { inicio: '08:00', fim: '10:00', texto: 'Preparar o kit. Lavanderia do dia anterior e áreas comuns.', itens: ['Reunião da manhã (5 minutos)', 'Lavanderia do dia anterior', 'Corredores e escadas', 'Recepção', 'Área externa e lixeiras'] },
+  { inicio: '10:00', fim: '14:00', texto: 'Hóspedes saem. Trocar os apartamentos, começando pelo andar mais alto.', itens: [] },
+  { inicio: '14:00', fim: '17:00', texto: 'Lavanderia, reposição e preparar o dia seguinte.', itens: ['Roupa reserva pronta para os check-ins', 'Materiais devolvidos e guardados'] },
 ];
-const lerTarefas = (v) => (Array.isArray(v?.itens) && v.itens.length ? v.itens.map(x => String(x).trim()).filter(Boolean) : TAREFAS_PADRAO);
-// cartão "Agora": o que fazer em cada horário — a gestão edita no Guia
-const AGORA_PADRAO = [
-  { inicio: '08:00', fim: '10:00', texto: 'Preparar o kit. Lavanderia do dia anterior e áreas comuns.' },
-  { inicio: '10:00', fim: '14:00', texto: 'Hóspedes saem. Trocar os apartamentos, começando pelo andar mais alto.' },
-  { inicio: '14:00', fim: '17:00', texto: 'Lavanderia, reposição e preparar o dia seguinte.' },
-];
-const lerAgora = (v) => {
-  const l = Array.isArray(v?.faixas) ? v.faixas.filter(f => /^\d{2}:\d{2}$/.test(f?.inicio) && /^\d{2}:\d{2}$/.test(f?.fim) && String(f?.texto || '').trim()) : [];
-  return l.length ? l : AGORA_PADRAO;
-};
+const okHora = (h) => /^\d{2}:\d{2}$/.test(h || '');
+const porInicio = (a, b) => (a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0);
+const textos = (l) => (Array.isArray(l) ? l.map(t => String(t).trim()).filter(Boolean) : []);
+function lerDia(config) {
+  const g = config.tarefas?.grupos;
+  if (Array.isArray(g)) {
+    const l = g.filter(x => okHora(x?.inicio) && okHora(x?.fim))
+      .map(x => ({ inicio: x.inicio, fim: x.fim, texto: String(x.texto || '').trim(), itens: textos(x.itens) }))
+      .filter(x => x.texto || x.itens.length).sort(porInicio);
+    if (l.length) return l;
+  }
+  // formato antigo: horários em "agora" e tarefas soltas em "tarefas.itens"
+  const faixas = (Array.isArray(config.agora?.faixas) ? config.agora.faixas : [])
+    .filter(f => okHora(f?.inicio) && okHora(f?.fim) && String(f?.texto || '').trim())
+    .map(f => ({ inicio: f.inicio, fim: f.fim, texto: String(f.texto).trim(), itens: [] })).sort(porInicio);
+  const soltas = textos(config.tarefas?.itens);
+  if (!faixas.length && !soltas.length) return DIA_PADRAO;
+  const base = faixas.length ? faixas : DIA_PADRAO.map(f => ({ ...f, itens: soltas.length ? [] : f.itens }));
+  if (soltas.length) base[0] = { ...base[0], itens: soltas };
+  return base;
+}
+const tarefasDo = (dia) => [...new Set(dia.flatMap(g => g.itens))];
 const horaBR = () => new Intl.DateTimeFormat('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
 const faixaAgora = (faixas, hhmm = horaBR()) => faixas.find(f => f.inicio <= hhmm && hhmm < f.fim) || null;
 const hh = (t) => t.replace(/^0/, '').replace(':00', 'h').replace(':', 'h');
@@ -333,6 +346,7 @@ function App({ quem, aoSair }) {
   const [carregado, setCarregado] = useState(false);
   const [erroRede, setErroRede] = useState(false);
   const [tab, setTab] = useState('hoje');
+  const [vistaDia, setVistaDia] = useState('agora');   // menu Tarefas: 'agora' ou 'dia'
   const [aptoAberto, setAptoAberto] = useState(null);
   const [toast, setToast] = useState('');
   const [confirmaSair, setConfirmaSair] = useState(false);
@@ -421,7 +435,8 @@ function App({ quem, aoSair }) {
     setTarefas(m => ({ ...m, [t]: { ...(m[t] || {}), tarefa: t, feito, por: quem.nome } }));
     try { await marcarTarefa(dia, t, feito); } catch { avisar('Não foi possível salvar. Tente de novo.'); recarregar({ tarefas: true }); }
   }, [dia, quem.nome, avisar, recarregar]);
-  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha, P, tarefas, tarefaFeita };
+  const abrirSeuDia = () => { setVistaDia('agora'); setTab('tarefas'); setAptoAberto(null); window.scrollTo(0, 0); };
+  const ctx = { gestao, quem, dia, aptos, est, salvar, abrir, avisar, recarregar, config, avisos, reservas, amanha, P, tarefas, tarefaFeita, vistaDia, setVistaDia, abrirSeuDia };
 
   if (tv) return carregado ? <PainelTV ctx={ctx} erroRede={erroRede} /> : <p className="sv-carregando">Carregando…</p>;
 
@@ -463,82 +478,126 @@ function App({ quem, aoSair }) {
 function CartaoAgora({ config }) {
   const [hora, setHora] = useState(horaBR);
   useEffect(() => { const t = setInterval(() => setHora(horaBR()), 30000); return () => clearInterval(t); }, []);
-  const f = faixaAgora(lerAgora(config.agora), hora);
+  const f = faixaAgora(lerDia(config), hora);
   if (!f) return null;
   return (
     <div className="sv-card sv-agora">
-      <div><b>Agora · {hh(f.inicio)} às {hh(f.fim)}</b><span>{f.texto}</span></div>
-      {podeFalar && <button className="sv-ouvir" onClick={() => falar(`Agora: ${f.texto}`)} aria-label="Ouvir"><Alto /></button>}
+      <div><b>Agora · {hh(f.inicio)} às {hh(f.fim)}</b><span>{f.texto || f.itens.join(', ')}</span></div>
+      {podeFalar && <button className="sv-ouvir" onClick={() => falar(`Agora: ${f.texto || f.itens.join(', ')}`)} aria-label="Ouvir"><Alto /></button>}
     </div>
   );
 }
 
 function TarefasDia({ ctx }) {
-  const { config, tarefas, tarefaFeita, gestao } = ctx;
+  const { config, tarefas, tarefaFeita, gestao, vistaDia, setVistaDia } = ctx;
   const [editar, setEditar] = useState(false);
-  const lista = lerTarefas(config.tarefas);
-  const feitas = lista.filter(t => tarefas[t]?.feito).length;
-  if (editar && gestao) return <EditorTarefas ctx={ctx} fechar={() => setEditar(false)} />;
+  const [hora, setHora] = useState(horaBR);
+  useEffect(() => { const t = setInterval(() => setHora(horaBR()), 30000); return () => clearInterval(t); }, []);
+  const diaT = lerDia(config);
+  const todas = tarefasDo(diaT);
+  const feitas = todas.filter(t => tarefas[t]?.feito).length;
+  if (editar && gestao) return <EditorDia ctx={ctx} fechar={() => setEditar(false)} />;
+
+  const atual = faixaAgora(diaT, hora);
+  const proximo = atual ? null : diaT.find(g => g.inicio > hora) || null;
+  const mostrar = vistaDia === 'dia' ? diaT : [atual || proximo].filter(Boolean);
+  const vistos = new Set();   // a mesma tarefa só aparece uma vez no dia
+
   return (
     <>
-      <div className="sv-head"><h2>Tarefas do dia</h2><span className="sv-meta sv-ml">{feitas} de {lista.length}</span></div>
-      {gestao && <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>Editar a lista</button>}
-      <p className="sv-meta">O que não é dentro dos apartamentos. Toque para marcar quando terminar.</p>
-      <div className="sv-bar"><i style={{ width: `${(feitas / lista.length) * 100}%` }} /></div>
-      <div className="sv-card">
-        <ul className="sv-kit">{lista.map(t => {
-          const r = tarefas[t];
-          return (
-            <li key={t}><button aria-pressed={!!r?.feito} onClick={() => tarefaFeita(t, !r?.feito)}>
-              <span className="sv-ck" /><span>{t}{r?.feito && r.por && <span className="sv-d">{r.por}</span>}</span>
-            </button></li>
-          );
-        })}</ul>
+      <div className="sv-head"><h2>Seu dia</h2><span className="sv-meta sv-ml">{feitas} de {todas.length} tarefas</span></div>
+      {gestao && <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>Editar horários e tarefas</button>}
+      <div className="sv-bar"><i style={{ width: `${todas.length ? (feitas / todas.length) * 100 : 0}%` }} /></div>
+      <div className="sv-chips sv-vel sv-vista" role="group" aria-label="Mostrar">
+        <button className="sv-chip" aria-pressed={vistaDia === 'agora'} onClick={() => setVistaDia('agora')}>Agora</button>
+        <button className="sv-chip" aria-pressed={vistaDia === 'dia'} onClick={() => setVistaDia('dia')}>Dia todo</button>
       </div>
-      {feitas === lista.length && <div className="sv-nota sv-nota-ok">Todas as tarefas do dia feitas. Obrigado!</div>}
+      {mostrar.length === 0 && (
+        <div className="sv-card"><b>Fora do horário de trabalho.</b>
+          <p className="sv-meta">Toque em <b>Dia todo</b> para ver os horários e as tarefas.</p></div>
+      )}
+      {mostrar.map(g => {
+        const itens = g.itens.filter(t => !vistos.has(t) && vistos.add(t));
+        const ehAgora = g === atual;
+        return (
+          <div key={g.inicio + g.fim} className={'sv-card sv-bloco' + (ehAgora ? ' sv-bloco-agora' : '')}>
+            <div className="sv-bloco-top">
+              <b className="sv-bloco-h">{hh(g.inicio)}–{hh(g.fim)}</b>
+              {ehAgora ? <span className="sv-bloco-tag">Agora</span> : g === proximo ? <span className="sv-bloco-tag sv-bloco-seg">A seguir</span> : null}
+              {podeFalar && <button className="sv-ouvir sv-ml" onClick={() => falar(`Das ${hh(g.inicio)} às ${hh(g.fim)}. ${g.texto} ${itens.join('. ')}`)} aria-label="Ouvir"><Alto /></button>}
+            </div>
+            {g.texto && <p className="sv-bloco-txt">{g.texto}</p>}
+            {itens.length > 0 && (
+              <ul className="sv-kit">{itens.map(t => {
+                const r = tarefas[t];
+                return (
+                  <li key={t}><button aria-pressed={!!r?.feito} onClick={() => tarefaFeita(t, !r?.feito)}>
+                    <span className="sv-ck" /><span>{t}{r?.feito && r.por && <span className="sv-d">{r.por}</span>}</span>
+                  </button></li>
+                );
+              })}</ul>
+            )}
+          </div>
+        );
+      })}
+      {todas.length > 0 && feitas === todas.length && <div className="sv-nota sv-nota-ok">Todas as tarefas do dia feitas. Obrigado!</div>}
     </>
   );
 }
 
-// a gestão monta a lista que a equipe cumpre todos os dias
-function EditorTarefas({ ctx, fechar }) {
+// a gestão monta os horários do dia e as tarefas de cada horário
+function EditorDia({ ctx, fechar }) {
   const { config, avisar } = ctx;
-  const [itens, setItens] = useState(() => lerTarefas(config.tarefas));
+  const copia = (l) => l.map(g => ({ ...g, itens: g.itens.length ? [...g.itens] : [] }));
+  const [grupos, setGrupos] = useState(() => copia(lerDia(config)));
   const [ocupado, setOcupado] = useState(false);
-  const muda = (i, v) => setItens(l => l.map((x, k) => (k === i ? v : x)));
-  const move = (i, d) => setItens(l => { const n = [...l]; const j = i + d; if (j < 0 || j >= n.length) return l; [n[i], n[j]] = [n[j], n[i]]; return n; });
+  const mudaG = (i, campo, v) => setGrupos(l => l.map((g, k) => (k === i ? { ...g, [campo]: v } : g)));
+  const mudaI = (i, f) => setGrupos(l => l.map((g, k) => (k === i ? { ...g, itens: f(g.itens) } : g)));
   const salvar = async () => {
-    const limpas = [...new Set(itens.map(t => t.trim().slice(0, 80)).filter(Boolean))].slice(0, 25);
-    if (!limpas.length) { avisar('Escreva pelo menos uma tarefa'); return; }
+    const vistos = new Set();
+    const ok = grupos.map(g => ({
+      inicio: g.inicio, fim: g.fim, texto: g.texto.trim().slice(0, 140),
+      itens: g.itens.map(t => t.trim().slice(0, 80)).filter(t => t && !vistos.has(t) && vistos.add(t)).slice(0, 25),
+    })).filter(g => g.texto || g.itens.length);
+    if (!ok.length) { avisar('Preencha pelo menos um horário'); return; }
+    if (ok.some(g => !okHora(g.inicio) || !okHora(g.fim) || g.inicio >= g.fim)) { avisar('Confira as horas: o início tem de ser antes do fim'); return; }
+    ok.sort(porInicio);
+    const choque = ok.find((g, i) => i > 0 && g.inicio < ok[i - 1].fim);
+    if (choque) { avisar(`Horários sobrepostos perto das ${hh(choque.inicio)}`); return; }
     setOcupado(true);
-    try { await gravarConfig('tarefas', { itens: limpas }); avisar('Lista de tarefas salva'); fechar(); }
+    try { await gravarConfig('tarefas', { grupos: ok }); avisar('Seu dia salvo'); fechar(); }
     catch { avisar('Não foi possível salvar. Tente de novo.'); }
     finally { setOcupado(false); }
   };
   return (
     <>
-      <div className="sv-head"><h2>Editar tarefas do dia</h2><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
-      <p className="sv-meta">O que a equipe deve cumprir todos os dias, fora dos apartamentos. Frases curtas, na ordem em que devem ser feitas. Ao salvar, muda na hora no celular de todos e na TV.</p>
-      <div className="sv-card">
-        {itens.map((t, i) => (
-          <div key={i} className="sv-ed sv-ed-tarefa">
-            <div className="sv-ed-top">
-              <span className="sv-num">{i + 1}</span>
-              <input type="text" maxLength={80} value={t} onChange={e => muda(i, e.target.value)} aria-label={`Tarefa ${i + 1}`} placeholder="Ex.: Varrer a calçada" />
-            </div>
-            <div className="sv-ed-acoes">
-              <button className="sv-sm" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Subir">↑</button>
-              <button className="sv-sm" onClick={() => move(i, 1)} disabled={i === itens.length - 1} aria-label="Descer">↓</button>
-              <button className="sv-sm sv-rm" onClick={() => setItens(l => l.filter((_, k) => k !== i))} disabled={itens.length <= 1}>Remover</button>
-            </div>
+      <div className="sv-head"><h2>Editar Seu dia</h2><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
+      <p className="sv-meta">Cada horário tem uma frase curta (aparece no cartão "Agora" e na TV) e as tarefas desse horário, fora dos apartamentos. Ao salvar, muda na hora no celular de todos.</p>
+      {grupos.map((g, i) => (
+        <div key={i} className="sv-card sv-ed-grupo">
+          <div className="sv-ed-acoes">
+            <input type="time" value={g.inicio} onChange={e => mudaG(i, 'inicio', e.target.value)} aria-label={`Início do horário ${i + 1}`} />
+            <span>às</span>
+            <input type="time" value={g.fim} onChange={e => mudaG(i, 'fim', e.target.value)} aria-label={`Fim do horário ${i + 1}`} />
+            <button className="sv-sm sv-rm sv-ml" onClick={() => setGrupos(l => l.filter((_, k) => k !== i))} disabled={grupos.length <= 1}>Remover horário</button>
           </div>
-        ))}
-        <button className="sv-sm" onClick={() => setItens(l => [...l, ''])} disabled={itens.length >= 25}>+ Adicionar tarefa</button>
-        <p className="sv-meta">Se mudar o texto de uma tarefa já marcada hoje, ela volta a aparecer como não feita.</p>
-        <div className="sv-ed-salvar">
-          <button className="sv-big" onClick={salvar} disabled={ocupado}>{ocupado ? 'Salvando…' : 'Salvar lista'}</button>
-          <button className="sv-link" onClick={() => setItens([...TAREFAS_PADRAO])}>Voltar ao padrão</button>
+          <input type="text" maxLength={140} value={g.texto} onChange={e => mudaG(i, 'texto', e.target.value)} aria-label={`Frase do horário ${i + 1}`} placeholder="Frase curta: o que se faz neste horário" />
+          <span className="sv-l0">Tarefas deste horário</span>
+          {g.itens.map((t, j) => (
+            <div key={j} className="sv-ed-item">
+              <input type="text" maxLength={80} value={t} onChange={e => mudaI(i, l => l.map((x, k) => (k === j ? e.target.value : x)))} aria-label={`Tarefa ${j + 1} do horário ${i + 1}`} placeholder="Ex.: Varrer a calçada" />
+              <button className="sv-sm" onClick={() => mudaI(i, l => { const n = [...l]; if (j > 0) [n[j - 1], n[j]] = [n[j], n[j - 1]]; return n; })} disabled={j === 0} aria-label="Subir">↑</button>
+              <button className="sv-sm sv-rm" onClick={() => mudaI(i, l => l.filter((_, k) => k !== j))} aria-label="Remover tarefa">✕</button>
+            </div>
+          ))}
+          <button className="sv-sm sv-ed-mais" onClick={() => mudaI(i, l => [...l, ''])} disabled={g.itens.length >= 25}>+ Tarefa</button>
         </div>
+      ))}
+      <button className="sv-sm" onClick={() => setGrupos(l => { const u = l[l.length - 1]; return [...l, { inicio: u ? u.fim : '08:00', fim: u ? '18:00' : '10:00', texto: '', itens: [''] }]; })} disabled={grupos.length >= 12}>+ Adicionar horário</button>
+      <p className="sv-meta">Se mudar o texto de uma tarefa já marcada hoje, ela volta a aparecer como não feita.</p>
+      <div className="sv-ed-salvar">
+        <button className="sv-big" onClick={salvar} disabled={ocupado}>{ocupado ? 'Salvando…' : 'Salvar'}</button>
+        <button className="sv-link" onClick={() => setGrupos(copia(DIA_PADRAO))}>Voltar ao padrão</button>
       </div>
     </>
   );
@@ -591,11 +650,10 @@ function AvisoRapido({ onde, dia, avisar, recarregar }) {
 function Hoje({ ctx }) {
   const { gestao, aptos, est, salvar, abrir, config } = ctx;
   const [filtro, setFiltro] = useState('todos');
-  const [todos, setTodos] = useState(false);
   const ordem = (a, b) => (a.residencial > b.residencial ? 1 : a.residencial < b.residencial ? -1 : 0) || nivelPiso(b.piso) - nivelPiso(a.piso) || a.ordem - b.ordem;
   const lista = aptos.map(a => ({ ...a, x: est(a.id) }));
   const n = (...s) => lista.filter(a => s.includes(a.x.status)).length;
-  const visiveis = lista.filter(a => (filtro === 'todos' || a.residencial === filtro) && (todos || a.x.status !== 'livre')).sort(ordem);
+  const visiveis = lista.filter(a => (filtro === 'todos' || a.residencial === filtro) && a.x.status !== 'livre').sort(ordem);
   const recado = config.recado && config.recado.dia === ctx.dia ? config.recado.texto : '';
   const residenciais = [...new Set(aptos.map(a => a.residencial))];
 
@@ -630,11 +688,11 @@ function Hoje({ ctx }) {
         {residenciais.map(r => (
           <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={r === 'pinheiramar' ? 32 : 26} fundo={false} /></button>
         ))}
-        <button className="sv-chip" aria-pressed={todos} title="Mostrar também os apartamentos sem troca hoje" onClick={() => setTodos(v => !v)}>Sem troca</button>
+        <button className="sv-chip sv-chip-dia" onClick={ctx.abrirSeuDia} title="Horários e tarefas do dia">Seu dia</button>
       </div>
       {visiveis.length === 0 && (
         <div className="sv-card"><b>Nada marcado para hoje.</b>
-          <p className="sv-meta">{gestao ? 'As saídas das reservas aparecem sozinhas. Use Planejar para marcar vistorias.' : 'Quando houver saídas ou vistorias, elas aparecem aqui.'}</p></div>
+          <p className="sv-meta">{gestao ? 'As saídas das reservas aparecem sozinhas. Use Planejar para marcar vistorias.' : 'Quando houver saídas ou vistorias, elas aparecem aqui. Enquanto isso, siga o Seu dia.'}</p></div>
       )}
       {visiveis.map(a => {
         const k = a.residencial + '|' + a.piso;
@@ -1143,12 +1201,12 @@ function PainelTV({ ctx, erroRede }) {
         <div className="tv-hora">{agora.toLocaleTimeString('pt-BR', { timeZone: FUSO, hour: '2-digit', minute: '2-digit' })}</div>
       </header>
       {(() => {
-        const f = faixaAgora(lerAgora(config.agora), agora.toLocaleTimeString('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
+        const f = faixaAgora(lerDia(config), agora.toLocaleTimeString('en-GB', { timeZone: FUSO, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }));
         if (!recado && !erroRede && !f) return null;
         return (
           <div className={'tv-recado' + (erroRede ? ' tv-erro' : '')}>
             {erroRede ? 'Sem conexão com os dados — pode estar desatualizado.' : <>
-              {f && <span className="tv-agora"><b>Agora ({hh(f.inicio)}–{hh(f.fim)}):</b> {f.texto}</span>}
+              {f && <span className="tv-agora"><b>Agora ({hh(f.inicio)}–{hh(f.fim)}):</b> {f.texto || f.itens.join(', ')}</span>}
               {recado && <span><b>Recado:</b> {recado}</span>}
             </>}
           </div>
@@ -1274,7 +1332,6 @@ function Guia({ ctx }) {
       <VelocidadeVoz />
       <ListaPassos titulo="Passo a passo" P={P.limpeza} />
       <ListaPassos titulo="Passo a passo da vistoria" P={P.vistoria} />
-      <div className="sv-card"><h3>Seu dia</h3><ul className="sv-dia">{lerAgora(config.agora).map((f, i) => <li key={i}><b>{hh(f.inicio)}–{hh(f.fim)}</b><span>{f.texto}</span></li>)}</ul></div>
       <div className="sv-card"><h3>Kit de limpeza</h3><ul className="sv-regras">{kit.map((k, i) => <li key={i}>{k}</li>)}</ul></div>
       {guia.map((t, i) => <Topico key={i} t={t} />)}
     </>
@@ -1320,8 +1377,6 @@ function EditorPassos({ titulo, inicial, padrao, salvar }) {
 function EditorGuia({ ctx, fechar }) {
   const { config, P, avisar } = ctx;
   const [kit, setKit] = useState(() => lerKit(config.kit).join('\n'));
-  const [faixas, setFaixas] = useState(() => lerAgora(config.agora).map(f => ({ ...f })));
-  const mudaF = (i, campo, v) => setFaixas(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
   const [topicos, setTopicos] = useState(() => lerGuia(config.guia).map(t => ({ titulo: t.titulo, texto: t.linhas.join('\n') })));
   const gravar = (chave, valor, msg) => gravarConfig(chave, valor).then(() => avisar(msg)).catch(() => avisar('Não foi possível salvar. Rodou os scripts 08 e 09 no Supabase?'));
   const mudaT = (i, campo, v) => setTopicos(l => l.map((x, k) => (k === i ? { ...x, [campo]: v } : x)));
@@ -1334,31 +1389,6 @@ function EditorGuia({ ctx, fechar }) {
 
       <EditorPassos titulo="Passo a passo" inicial={P.limpeza} padrao={PASSOS} salvar={v => gravar('passos', v, 'Passo a passo salvo')} />
       <EditorPassos titulo="Passo a passo da vistoria" inicial={P.vistoria} padrao={PASSOS_V} salvar={v => gravar('vistoria', v, 'Passo a passo da vistoria salvo')} />
-
-      <div className="sv-card">
-        <h3>Seu dia (cartão "Agora")</h3>
-        <p className="sv-meta">No horário de cada faixa, a tela Hoje mostra o que fazer agora.</p>
-        {faixas.map((f, i) => (
-          <div key={i} className="sv-ed">
-            <div className="sv-ed-acoes">
-              <input type="time" value={f.inicio} onChange={e => mudaF(i, 'inicio', e.target.value)} aria-label={`Início da faixa ${i + 1}`} />
-              <span>às</span>
-              <input type="time" value={f.fim} onChange={e => mudaF(i, 'fim', e.target.value)} aria-label={`Fim da faixa ${i + 1}`} />
-              <button className="sv-sm sv-rm" onClick={() => setFaixas(l => l.filter((_, k) => k !== i))} disabled={faixas.length <= 1}>Remover</button>
-            </div>
-            <input type="text" maxLength={140} value={f.texto} onChange={e => mudaF(i, 'texto', e.target.value)} aria-label={`O que fazer na faixa ${i + 1}`} placeholder="O que fazer neste horário" />
-          </div>
-        ))}
-        <button className="sv-sm" onClick={() => setFaixas(l => [...l, { inicio: '17:00', fim: '18:00', texto: '' }])} disabled={faixas.length >= 12}>+ Adicionar horário</button>
-        <div className="sv-ed-salvar">
-          <button className="sv-big" onClick={() => {
-            const ok = faixas.filter(f => f.texto.trim() && f.inicio && f.fim && f.inicio < f.fim).map(f => ({ inicio: f.inicio, fim: f.fim, texto: f.texto.trim() })).sort((a, b) => (a.inicio < b.inicio ? -1 : 1));
-            if (!ok.length) { avisar('Preencha pelo menos um horário com texto'); return; }
-            gravar('agora', { faixas: ok }, 'Horários salvos');
-          }}>Salvar horários</button>
-          <button className="sv-link" onClick={() => setFaixas(AGORA_PADRAO.map(f => ({ ...f })))}>Voltar ao padrão</button>
-        </div>
-      </div>
 
       <div className="sv-card">
         <h3>Kit de limpeza</h3>
@@ -1440,9 +1470,19 @@ const CSS = `
 .sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
 .sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
 .sv-ed-abrir{margin:0 0 10px}
+.sv-vista{margin:10px 0 12px}
+.sv-chip-dia{background:var(--card);border-color:var(--navy);color:var(--ink)}
+.sv-bloco-top{display:flex;align-items:center;gap:10px}
+.sv-bloco-h{font-size:20px;font-weight:800}
+.sv-bloco-tag{background:#0b8a8a;color:#fff;border-radius:99px;padding:3px 10px;font-size:13px;font-weight:800}
+.sv-bloco-seg{background:var(--line);color:var(--ink)}
+.sv-bloco-txt{margin:6px 0 4px;color:var(--mut);font-weight:600;line-height:1.35}
+.sv-bloco-agora{border:2px solid #0b8a8a}
+.sv-ed-grupo{display:flex;flex-direction:column;gap:8px}
+.sv-ed-item{display:flex;gap:6px;align-items:center}.sv-ed-item input{flex:1;min-width:0}.sv-ed-item .sv-sm{margin-top:0;min-width:44px;padding:0 10px}
+.sv-ed-mais{align-self:flex-start}
 .sv-mais{width:52px;height:52px;border-radius:50%;border:0;background:var(--navy);color:var(--bg);font-size:32px;font-weight:600;line-height:1;display:grid;place-items:center;padding:0 0 3px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .sv-head-card{margin-bottom:6px}.sv-head-card h3{margin:0}
-.sv-ed-tarefa .sv-num{background:var(--navy);width:34px;height:34px;font-size:16px}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
