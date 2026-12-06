@@ -1032,7 +1032,7 @@ function Equipe({ avisar }) {
 const ORDEM_TV = { limpando: 0, ajustar: 0, liberado: 1, vistoria: 1, sujo: 2, fotos: 3 };
 
 function PainelTV({ ctx, erroRede }) {
-  const { aptos, est, config, dia } = ctx;
+  const { aptos, est, config, dia, amanha } = ctx;
   const [agora, setAgora] = useState(() => new Date());
   const [cheia, setCheia] = useState(false);
 
@@ -1065,6 +1065,10 @@ function PainelTV({ ctx, erroRede }) {
     || (b.x.checkin ? 1 : 0) - (a.x.checkin ? 1 : 0)
     || (ORDEM_TV[a.x.status] ?? 9) - (ORDEM_TV[b.x.status] ?? 9)
     || numero(b) - numero(a) || a.ordem - b.ordem);
+  // amanhã: só os que terão saída (precisam de limpeza); prioridade se também chegam hóspedes
+  const filaAmanha = (r) => aptos.filter(a => a.residencial === r && amanha[a.id]?.saida)
+    .map(a => ({ ...a, prio: !!amanha[a.id]?.checkin }))
+    .sort((a, b) => (b.prio - a.prio) || numero(b) - numero(a) || a.ordem - b.ordem);
 
   return (
     <div className="tv">
@@ -1120,6 +1124,24 @@ function PainelTV({ ctx, erroRede }) {
                   })}
                 </div>
               ) : <p className="tv-vazio">Nada para limpar hoje.</p>}
+              {(() => {
+                const am = filaAmanha(r);
+                return (
+                  <div className="tv-amanha">
+                    <h3>Amanhã</h3>
+                    {am.length ? (
+                      <div className="tv-amgrid">
+                        {am.map((a, i) => (
+                          <div key={a.id} className={'tv-am' + (a.prio ? ' tv-am-p' : '')}>
+                            <span className="tv-am-n">{i + 1}</span><b>{a.nome}</b>
+                            {a.prio && <span className="tv-prio">Prioridade</span>}
+                          </div>
+                        ))}
+                      </div>
+                    ) : <p className="tv-vazio">Nada previsto.</p>}
+                  </div>
+                );
+              })()}
             </section>
           );
         })}
@@ -1482,6 +1504,14 @@ const CSS = `
 .tv-apt-top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tv-prio{margin-left:auto;background:#d1301b;color:#fff;border-radius:99px;padding:.15em .7em;font-size:.95em;font-weight:800;white-space:nowrap}
 .tv-ok{opacity:.45}
+.tv-amanha{margin-top:1.6vw;padding-top:1vw;border-top:1px dashed #2c3b4b}
+.tv-amanha h3{margin:0 0 .6vw;font-size:1.1em;color:var(--tmut);text-transform:uppercase;letter-spacing:.06em}
+.tv-amgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(190px,14.5vw,340px),1fr));gap:.6vw}
+.tv-am{display:flex;align-items:center;gap:.5vw;background:var(--tcard);border-radius:.7vw;padding:.45vw .7vw;border-left:.3vw solid #3a4a5c}
+.tv-am b{font-size:1.05em;white-space:nowrap}
+.tv-am .tv-prio{font-size:.72em;flex:none}
+.tv-am-p{border-left-color:#d1301b}.tv-am-p .tv-am-n{background:#d1301b}
+.tv-am-n{flex:none;display:grid;place-items:center;width:1.5em;height:1.5em;border-radius:50%;background:#3a4a5c;color:#fff;font-weight:800;font-size:.85em}
 .tv-res h2{display:flex;align-items:center;gap:.8vw;font-size:1.5em;margin:0 0 .9vw;color:var(--tink)}
 .tv-res h2 i{width:.8em;height:.8em;border-radius:50%}
 .tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(160px,13vw,340px),1fr));gap:.9vw}
@@ -1495,6 +1525,8 @@ const CSS = `
 .tv-recado{display:flex;flex-wrap:wrap;gap:.4vw 2vw}.tv-agora b{color:#7fd6d6}
 .tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
 .tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
+.tv-amanha .tv-vazio{font-size:1em}
+@media (max-width:900px){.tv-amanha{margin-top:16px;padding-top:10px}.tv-amgrid{gap:6px}.tv-am{gap:6px;padding:6px 8px;border-radius:10px;border-left-width:4px}}
 @media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main";overflow:visible;font-size:15px}
   .tv-top{flex-wrap:wrap;padding:12px}.tv-counts{order:3;width:100%;margin:0}.tv-counts div{flex:1;min-width:0;padding:6px 2px;border-radius:10px}
   .tv-hora{margin-left:auto}.tv-main{padding:12px;overflow:visible;grid-template-columns:1fr!important;gap:20px}.tv-res+.tv-res{border-left:0;padding-left:0}
