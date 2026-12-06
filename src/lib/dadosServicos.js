@@ -10,7 +10,7 @@
 //   check-out realizado, piso e camas — sem nomes, telefones nem valores.
 // • Sessão própria (storageKey diferente do painel): a gestão pode estar
 //   ligada nos dois ao mesmo tempo.
-// • Login da equipe: nome + PIN de 6 números. Por baixo é um utilizador do
+// • Login da equipe: nome + PIN de 4 a 6 números. Por baixo é um utilizador do
 //   Supabase Auth com e-mail <nome>@equipe.pinheiramar.com.br.
 //
 // Modo demonstração (npm run dev sem Supabase, ou VITE_MODO_DEMO=1): tudo
@@ -66,7 +66,7 @@ async function entrarCom(email, senha) {
 export function entrarEquipe(nome, pin) {
   const login = nomeParaLogin(nome);
   if (!login) return Promise.resolve({ ok: false, erro: 'nome' });
-  if (!/^\d{6}$/.test(String(pin || ''))) return Promise.resolve({ ok: false, erro: 'pin' });
+  if (!/^\d{4,6}$/.test(String(pin || ''))) return Promise.resolve({ ok: false, erro: 'pin' });
   return entrarCom(`${login}@${DOMINIO_EQUIPE}`, String(pin));
 }
 

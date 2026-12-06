@@ -194,7 +194,7 @@ function Login({ aoEntrar }) {
     setAEnviar(false);
     if (r.ok) { aoEntrar(r.sessao); return; }
     setErro({
-      nome: 'Escreva o seu nome de acesso.', pin: 'O PIN tem 6 números.',
+      nome: 'Escreva o seu nome de acesso.', pin: 'O PIN tem de 4 a 6 números.',
       credenciais: modo === 'equipe' ? 'Nome ou PIN errado. Tente de novo.' : 'E-mail ou senha errados.',
     }[r.erro] || 'Sem conexão. Verifique a internet e tente de novo.');
   };
@@ -204,13 +204,13 @@ function Login({ aoEntrar }) {
       <div className="sv-logo sv-logo-g"><Ondas /></div>
       <h1>PinheiraMar Equipe</h1>
       <p className="sv-meta">Serviços gerais · Residencial PinheiraMar e Caminho do Mar</p>
-      {MODO_DEMO && <div className="sv-demo">Demonstração: qualquer nome e PIN de 6 números entram. Para a gestão, qualquer e-mail.</div>}
+      {MODO_DEMO && <div className="sv-demo">Demonstração: qualquer nome e PIN de 4 a 6 números entram. Para a gestão, qualquer e-mail.</div>}
       <form onSubmit={enviar} className="sv-card">
         {modo === 'equipe' ? (
           <>
             <label htmlFor="sv-nome">Seu nome de acesso</label>
             <input id="sv-nome" type="text" autoComplete="username" autoCapitalize="none" value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex.: maria" />
-            <label htmlFor="sv-pin">PIN (6 números)</label>
+            <label htmlFor="sv-pin">PIN</label>
             <input id="sv-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={pin} onChange={e => setPin(e.target.value.replace(/\D/g, ''))} placeholder="••••••" className="sv-pin" />
           </>
         ) : (
