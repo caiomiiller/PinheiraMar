@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
-  gravarLimpeza, novoAviso, resolverAviso, atribuirAviso, gravarConfig, enviarFoto, linksFotos,
+  gravarLimpeza, novoAviso, resolverAviso, reabrirAviso, atribuirAviso, gravarConfig, enviarFoto, linksFotos,
   apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, carregarTarefas, marcarTarefa, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
@@ -1170,6 +1170,11 @@ function Avisos({ ctx }) {
               </button>}
             </div>
           )}
+          {v.resolvido && (gestao || v.resolvido_por === quem.nome || v.responsavel === quem.login) && (
+            <button className="sv-sm sv-reabrir" onClick={() => reabrirAviso(v.id).then(() => { recarregar({ avisos: true }); avisar('Aviso reaberto'); }).catch(() => avisar('Não foi possível reabrir. Tente de novo.'))}>
+              ↺ Reabrir aviso
+            </button>
+          )}
           {gestao && passar === v.id && (
             <div className="sv-para-op sv-passar-op" role="group" aria-label="Quem vai resolver">
               {(equipe || []).map(p => (
@@ -1691,6 +1696,7 @@ const CSS = `
 .sv-resp i,.sv-passar-op i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-style:normal;font-weight:800;font-size:12px}
 .sv-passar{display:inline-flex;align-items:center;gap:6px}
 .sv-passar-op{margin-top:8px}
+.sv-reabrir{opacity:1}
 .sv-bloco-avisos{border:2px solid #d1301b}.sv-tag-aviso{background:#d1301b}
 .sv-filtro-info{background:var(--card);border-radius:10px;padding:8px 10px}
 .sv-donos{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.sv-donos span{color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800}

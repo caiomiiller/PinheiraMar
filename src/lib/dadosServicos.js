@@ -208,11 +208,27 @@ export async function novoAviso({ onde, oque, foto }) {
 export async function resolverAviso(id) {
   if (MODO_DEMO) {
     const a = demo.avisos.find(x => x.id === id);
-    if (a) { a.resolvido = true; a.resolvido_em = new Date().toISOString(); }
+    if (a) {
+      const n = demo.sessao?.user?.email?.endsWith('@' + DOMINIO_EQUIPE) ? demo.sessao.user.email.split('@')[0] : '';
+      Object.assign(a, { resolvido: true, resolvido_em: new Date().toISOString(), resolvido_por: n ? n.charAt(0).toUpperCase() + n.slice(1) : 'Gestão' });
+    }
     avisarDemo('limpeza_avisos');
     return;
   }
   const { error } = await (await sb()).from('limpeza_avisos').update({ resolvido: true }).eq('id', id);
+  if (error) throw error;
+}
+
+// desfaz um "resolvido" marcado por engano: o aviso volta a ficar aberto
+export async function reabrirAviso(id) {
+  const campos = { resolvido: false, resolvido_em: null, resolvido_por: null };
+  if (MODO_DEMO) {
+    const a = demo.avisos.find(x => x.id === id);
+    if (a) Object.assign(a, campos);
+    avisarDemo('limpeza_avisos');
+    return;
+  }
+  const { error } = await (await sb()).from('limpeza_avisos').update(campos).eq('id', id);
   if (error) throw error;
 }
 
