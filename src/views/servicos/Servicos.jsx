@@ -323,7 +323,7 @@ function App({ quem, aoSair }) {
     const enviar = { ...base, ...campos };
     setLinhas(l => ({ ...l, [aptoId]: { ...(l[aptoId] || { dia, apto_id: aptoId }), ...enviar } }));
     try {
-      await gravarLimpeza(dia, aptoId, enviar);
+      await gravarLimpeza(dia, aptoId, enviar, atual.existe);
       if (msg) avisar(msg);
     } catch (e) {
       console.warn('[servicos] gravar', e);
@@ -559,7 +559,7 @@ function Apartamento({ ctx, id, voltar }) {
                         {...(c && !ed ? { role: 'button', tabIndex: 0, 'aria-label': 'Ampliar foto ' + f, onClick: () => setVer(i), onKeyDown: e => { if (e.key === 'Enter') setVer(i); } } : {})}>
                         {url && <img src={url} alt={f} />}
                         <span>{enviando === i ? 'Enviando…' : c ? (ed ? '✓ ' : '🔍 ') + f : <>{ed ? 'Tocar para fotografar' : 'Sem foto'}<br />{f}</>}</span>
-                        {ed && <input type="file" accept="image/*" capture="environment" aria-label={'Foto ' + f} onChange={e => aoFoto(i, e.target.files[0])} />}
+                        {ed && <input type="file" accept="image/*" capture="environment" aria-label={'Foto ' + f} disabled={enviando !== -1} onChange={e => { aoFoto(i, e.target.files[0]); e.target.value = ''; }} />}
                       </div>
                     );
                   })}</div>
@@ -684,7 +684,7 @@ function Avisos({ ctx }) {
         <div className={'sv-foto sv-foto-larga' + (foto ? ' sv-tem' : '')}>
           {foto && links[foto.caminho] && <img src={links[foto.caminho]} alt="" />}
           <span>{enviando ? 'Enviando…' : foto ? '✓ Foto pronta' : 'Tocar para fotografar'}</span>
-          <input type="file" accept="image/*" capture="environment" aria-label="Foto do aviso" onChange={e => aoFoto(e.target.files[0])} />
+          <input type="file" accept="image/*" capture="environment" aria-label="Foto do aviso" disabled={enviando} onChange={e => { aoFoto(e.target.files[0]); e.target.value = ''; }} />
         </div>
         <button className="sv-big sv-r" onClick={enviar} disabled={enviando}>Enviar aviso</button>
         <p className="sv-meta">Avisar cedo é sempre melhor. Nenhum aviso é incomodar.</p>

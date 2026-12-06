@@ -31,20 +31,11 @@
 -- Pode correr mais de uma vez. Corre numa transação: se algo falhar, nada
 -- muda. Para desfazer: supabase/06-servicos-desfazer.sql
 --
--- DEPOIS DE CORRER — criar as contas da equipe (uma por pessoa):
---   a) Supabase → Authentication → Users → "Add user" → "Create new user":
---        E-mail: <nome>@equipe.pinheiramar.com.br   (ex.: maria@equipe…)
---        Senha:  o PIN de 6 números dessa pessoa
---        Marcar "Auto Confirm User".
---      No app, a pessoa entra só com o nome (maria) e o PIN.
---   b) Registar o nome que aparece no app:
---        insert into equipe (user_id, nome)
---        select id, 'Maria' from auth.users
---        where email = 'maria@equipe.pinheiramar.com.br'
---        on conflict (user_id) do update set nome = excluded.nome, ativo = true;
---   Para tirar alguém da equipe: update equipe set ativo = false where nome = 'Maria';
---   Para trocar o PIN: apague a pessoa em Authentication → Users e crie de
---   novo com o PIN novo (passos a e b). O histórico de limpezas fica.
+-- DEPOIS DE CORRER: correr também 07-servicos-ajustes.sql.
+-- A equipe gere-se no próprio app: ?servicos → aba "Equipe" (só a gestão):
+-- adicionar pessoa (nome + PIN de 6 números), trocar PIN, ativar/desativar.
+-- Por baixo, cada pessoa é um utilizador do Supabase Auth com e-mail
+-- <nome>@equipe.pinheiramar.com.br e uma linha na tabela `equipe`.
 -- ═══════════════════════════════════════════════════════════════════════
 
 begin;
@@ -129,12 +120,14 @@ begin
   if not public.is_equipe() then
     raise exception 'sem acesso ao app de serviços';
   end if;
-  if new.status not in ('limpando', 'fotos') then
-    raise exception 'só a gestão pode marcar este estado (%)', new.status;
-  end if;
   if tg_op = 'UPDATE' then
     if old.status in ('livre', 'pronto') then
       raise exception 'este apartamento não está marcado para hoje ou já foi aprovado';
+    end if;
+    -- pode manter o estado (ex.: marcar passos em "ajustar"); mudar, só para
+    -- "limpando" (começar) ou "fotos" (enviar para aprovação)
+    if new.status is distinct from old.status and new.status not in ('limpando', 'fotos') then
+      raise exception 'só a gestão pode marcar este estado (%)', new.status;
     end if;
     if old.tipo = 'limpeza' and new.tipo = 'vistoria' then
       raise exception 'só a gestão pode marcar vistoria';
@@ -142,6 +135,9 @@ begin
     new.checkin := old.checkin;
     new.liberado_em := old.liberado_em;
   else
+    if new.status not in ('limpando', 'fotos') then
+      raise exception 'só a gestão pode marcar este estado (%)', new.status;
+    end if;
     new.liberado_em := null;
   end if;
   return new;

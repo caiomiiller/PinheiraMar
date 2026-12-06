@@ -166,15 +166,32 @@ export async function carregarConfig() {
 }
 
 /* ───────────── gravação ───────────── */
-export async function gravarLimpeza(dia, aptoId, campos) {
+// Atualiza quando o registo do dia já existe; cria quando não existe.
+// Nunca "upsert": no Postgres o INSERT … ON CONFLICT corre primeiro a regra de
+// criação (limpeza_guarda) com os valores padrão, e para a equipe isso é
+// recusado mesmo quando a linha já existe. Se outra pessoa criou o registo
+// entretanto (ou a criação ainda não chegou), troca de caminho uma vez.
+export async function gravarLimpeza(dia, aptoId, campos, existe = true) {
   if (MODO_DEMO) {
     const t = demo.linhas[dia] || (demo.linhas[dia] = {});
     t[aptoId] = { dia, apto_id: aptoId, ...(t[aptoId] || {}), ...campos, atualizado_em: new Date().toISOString() };
     avisarDemo('limpeza');
     return;
   }
-  const { error } = await (await sb()).from('limpeza').upsert({ dia, apto_id: aptoId, ...campos }, { onConflict: 'dia,apto_id' });
-  if (error) throw error;
+  const c = await sb();
+  const atualizar = async () => {
+    const { data, error } = await c.from('limpeza').update(campos).eq('dia', dia).eq('apto_id', aptoId).select('apto_id');
+    if (error) throw error;
+    return (data || []).length > 0;
+  };
+  const criar = async () => {
+    const { error } = await c.from('limpeza').insert({ dia, apto_id: aptoId, ...campos });
+    if (error && error.code === '23505') return false;   // já existe
+    if (error) throw error;
+    return true;
+  };
+  if (existe) { if (!(await atualizar()) && !(await criar())) await atualizar(); }
+  else if (!(await criar())) await atualizar();
 }
 
 export async function novoAviso({ onde, oque, foto }) {
