@@ -272,6 +272,13 @@ const demoEquipe = [
   { userId: 'd1', nome: 'Juliana', login: 'juliana', ativo: true, ultimoAcesso: null },
   { userId: 'd2', nome: 'Tiago', login: 'tiago', ativo: true, ultimoAcesso: null },
 ];
+// nomes das pessoas ativas (a gestão escolhe "em nome de quem" inicia)
+export async function carregarNomesEquipe() {
+  if (MODO_DEMO) return demoEquipe.filter(p => p.ativo).map(p => p.nome);
+  const { data, error } = await (await sb()).from('equipe').select('nome').eq('ativo', true).order('nome');
+  if (error) throw error;
+  return (data || []).map(p => p.nome);
+}
 export async function equipeAPI(corpo) {
   if (MODO_DEMO) {
     if (corpo.acao === 'criar') {

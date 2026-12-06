@@ -16,7 +16,7 @@ import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
   gravarLimpeza, novoAviso, resolverAviso, gravarConfig, enviarFoto, linksFotos,
-  apagarFotosAntigas, ouvirMudancas, equipeAPI, DIAS_FOTOS,
+  apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
 
@@ -485,13 +485,23 @@ function Apartamento({ ctx, id, voltar }) {
   const [nota, setNota] = useState('');
   const [ver, setVer] = useState(null);
   const [enviando, setEnviando] = useState(-1);
+  const [nomes, setNomes] = useState([]);
+  const [emNome, setEmNome] = useState('');
   const links = useLinks(x ? x.fotos : []);
+  useEffect(() => {
+    if (!gestao) return;
+    let vivo = true;
+    carregarNomesEquipe().then(l => { if (vivo) setNomes(l); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [gestao]);
   const kitTxt = useMemo(() => lerKit(ctx.config.kit), [ctx.config.kit]);
 
   if (!a) return <><button className="sv-back" onClick={voltar}>← Voltar</button><div className="sv-card">Apartamento não encontrado.</div></>;
   const P = passosDe(x, ctx.P), vist = x.tipo === 'vistoria';
   const feitos = x.passos.filter(Boolean).length, nf = x.fotos.filter(Boolean).length;
-  const ed = !gestao && ['limpando', 'ajustar'].includes(x.status);
+  // a gestão também pode seguir o passo a passo e tirar as fotos — para quem
+  // da equipe não tem celular (começa "em nome de" essa pessoa)
+  const ed = ['limpando', 'ajustar'].includes(x.status);
   const camas = somaCamas(a.camas);
   const marcarKit = (i) => { const v = { ...kitOk, [id + ':' + i]: !kitOk[id + ':' + i] }; setKitOk(v); gravarKitOk(dia, v); };
   const okKit = kitTxt.filter((_, i) => kitOk[id + ':' + i]).length;
@@ -532,6 +542,7 @@ function Apartamento({ ctx, id, voltar }) {
           : (
             <>
               {x.status === 'ajustar' && x.nota && <div className="sv-nota">Ajustar: {x.nota}</div>}
+              {gestao && ed && <div className="sv-nota sv-nota-ok">Você está registrando {vist ? 'a vistoria' : 'a limpeza'} em nome de <b>{x.resp || 'alguém da equipe'}</b>. Marque os passos e tire as fotos por aqui.</div>}
               {!vist && (
                 <div className="sv-card">
                   <h3>Enxoval para levar</h3>
@@ -558,7 +569,21 @@ function Apartamento({ ctx, id, voltar }) {
               )}
 
               {['liberado', 'vistoria'].includes(x.status) ? (gestao
-                ? <div className="sv-card">{vist ? 'Vistoria marcada. A equipe pode começar.' : `Liberado para limpeza${x.liberado_em ? ' às ' + hm(x.liberado_em) : ''}. Aguardando a equipe começar.`}</div>
+                ? <>
+                  <div className="sv-card">{vist ? 'Vistoria marcada. A equipe pode começar.' : `Liberado para limpeza${x.liberado_em ? ' às ' + hm(x.liberado_em) : ''}. Aguardando a equipe começar.`}</div>
+                  <div className="sv-card">
+                    <h3>Iniciar pela gestão</h3>
+                    <p className="sv-meta">Para quem da equipe não tem celular: escolha quem está fazendo e siga o passo a passo e as fotos por aqui.</p>
+                    <label htmlFor="sv-quem" className="sv-l0">Quem está fazendo</label>
+                    <select id="sv-quem" className="sv-sel" value={emNome} onChange={e => setEmNome(e.target.value)}>
+                      <option value="">Escolha…</option>
+                      {nomes.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    <button className="sv-big" disabled={!emNome} onClick={() => salvar(id, { status: 'limpando', resp: emNome, inicio: new Date().toISOString(), fim: null }, `Iniciado em nome de ${emNome}`)}>
+                      {emNome ? `Iniciar ${vist ? 'vistoria' : 'limpeza'} em nome de ${emNome}` : 'Iniciar em nome de…'}
+                    </button>
+                  </div>
+                </>
                 : <>
                   {vist && <div className="sv-card"><b>Só vistoria</b><p className="sv-meta">Este apartamento já está limpo. Confira se está tudo em ordem para o próximo hóspede. Se encontrar sujeira, faça a limpeza completa.</p></div>}
                   <button className="sv-big" onClick={() => salvar(id, { status: 'limpando', resp: quem.nome, inicio: new Date().toISOString(), fim: null })}>{vist ? 'Comecei a vistoria' : 'Comecei este apartamento'}</button>
@@ -1201,6 +1226,7 @@ const CSS = `
 .sv-ed-acoes{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sv-ed-acoes .sv-sm{margin-top:0}
 .sv-ed-acoes select{min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
 .sv-rm{color:#d1301b}
+.sv-sel{width:100%;min-height:48px;border:1px solid var(--line);border-radius:12px;padding:0 12px;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
 .sv-ed-salvar{display:flex;flex-direction:column;align-items:center}
 .sv-toast{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:700;font-size:14px;z-index:30;max-width:90vw;text-align:center}
 .sv-lb{position:fixed;inset:0;z-index:40;background:#000;color:#fff;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
