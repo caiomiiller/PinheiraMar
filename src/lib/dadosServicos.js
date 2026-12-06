@@ -94,14 +94,15 @@ export async function quemSou(sessao) {
     const e = sessao?.user?.email || '';
     if (e.endsWith('@' + DOMINIO_EQUIPE)) {
       const n = e.split('@')[0];
-      return { papel: 'equipe', nome: n.charAt(0).toUpperCase() + n.slice(1) };
+      return { papel: 'equipe', nome: n.charAt(0).toUpperCase() + n.slice(1), login: n };
     }
     return { papel: 'gestao', nome: 'Gestão' };
   }
   const c = await sb();
   const uid = sessao?.user?.id;
   const { data: eq } = await c.from('equipe').select('nome, ativo').eq('user_id', uid).maybeSingle();
-  if (eq?.ativo) return { papel: 'equipe', nome: eq.nome };
+  // o login é a parte do e-mail antes de @ (é o que a gestão usa para dar tarefas)
+  if (eq?.ativo) return { papel: 'equipe', nome: eq.nome, login: String(sessao?.user?.email || '').split('@')[0] };
   const { data: adm, error } = await c.rpc('is_admin');
   if (error) throw error;
   return adm ? { papel: 'gestao', nome: 'Gestão' } : { papel: null, nome: '' };
@@ -292,6 +293,7 @@ export async function apagarFotosAntigas(hoje) {
 const demoEquipe = [
   { userId: 'd1', nome: 'Juliana', login: 'juliana', ativo: true, ultimoAcesso: null },
   { userId: 'd2', nome: 'Tiago', login: 'tiago', ativo: true, ultimoAcesso: null },
+  { userId: 'd3', nome: 'Preta', login: 'preta', ativo: true, ultimoAcesso: null },
 ];
 // nomes das pessoas ativas (a gestão escolhe "em nome de quem" inicia)
 export async function carregarNomesEquipe() {
