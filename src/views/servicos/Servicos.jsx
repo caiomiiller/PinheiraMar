@@ -830,7 +830,7 @@ function Hoje({ ctx }) {
       <div className="sv-chips">
         <button className="sv-chip" aria-pressed={filtro === 'todos'} onClick={() => setFiltro('todos')}>Todos</button>
         {residenciais.map(r => (
-          <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={r === 'pinheiramar' ? 32 : 26} fundo={false} /></button>
+          <button key={r} className="sv-chip sv-chip-simb" aria-pressed={filtro === r} onClick={() => setFiltro(r)} aria-label={resInfo(r).n} title={resInfo(r).n}><Simbolo id={r} tam={32} fundo={false} /></button>
         ))}
         <button className="sv-chip sv-chip-dia" onClick={ctx.abrirSeuDia} title="Horários e tarefas do dia">Seu dia</button>
       </div>
@@ -1218,7 +1218,7 @@ function Planejar({ ctx }) {
         <textarea id="sv-recado" rows={2} maxLength={200} value={recado} onChange={e => setRecado(e.target.value)} placeholder="Ex.: Prioridade hoje: 207 e 315, hóspedes chegam cedo" />
         <button className="sv-sm" onClick={() => gravarConfig('recado', { texto: recado.trim(), dia }).then(() => avisar('Recado salvo')).catch(() => avisar('Não foi possível salvar'))}>Salvar recado</button>
       </div>
-      <p className="sv-meta"><b>Saída:</b> hóspede sai hoje, limpeza completa (as saídas das reservas já vêm marcadas). <b>Vistoria:</b> apartamento já limpo, só conferir antes de um check-in. <b>Check-in:</b> hóspede chega às 14h.</p>
+      <p className="sv-meta"><b>Saída:</b> hóspede sai hoje, limpeza completa (as saídas das reservas já vêm marcadas). <b>Vistoria:</b> apartamento já limpo, só conferir antes de uma entrada. <b>Entrada:</b> hóspede chega às 14h.</p>
       {lista.map(a => {
         const x = est(a.id), rv = reservas[a.id] || {};
         const sugere = x.status === 'livre' && x.checkin;
@@ -1229,7 +1229,7 @@ function Planejar({ ctx }) {
               <span><b>{a.nome}</b><span className="sv-meta sv-bloco">{a.piso}{rv.saida ? ' · saída na reserva' : ''}{sugere ? ' · sugestão: vistoria' : ''}</span></span>
               <button className="sv-tg" aria-pressed={x.status !== 'livre' && x.tipo === 'limpeza'} onClick={() => togSaida(a.id)}>Saída</button>
               <button className="sv-tg sv-vi" aria-pressed={x.status !== 'livre' && x.tipo === 'vistoria'} onClick={() => togVistoria(a.id)}>Vistoria</button>
-              <button className="sv-tg sv-ci2" aria-pressed={!!x.checkin} onClick={() => togCheckin(a.id)}>Check-in</button>
+              <button className="sv-tg sv-ci2" aria-pressed={!!x.checkin} onClick={() => togCheckin(a.id)}>Entrada</button>
             </div>
           </React.Fragment>
         );
