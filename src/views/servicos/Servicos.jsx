@@ -125,12 +125,19 @@ const faixaAgora = (faixas, hhmm = horaBR()) => faixas.find(f => f.inicio <= hhm
 const hh = (t) => t.replace(/^0/, '').replace(':00', 'h').replace(':', 'h');
 // ler em voz alta (voz do próprio celular, em português)
 const podeFalar = typeof window !== 'undefined' && 'speechSynthesis' in window;
+// velocidade da voz: escolhida no Guia e guardada em cada celular
+const VELOCIDADES = [['Devagar', 0.9], ['Normal', 1.1], ['Rápido', 1.3]];
+const VEL_CHAVE = 'pm_servicos_voz';
+function lerVelocidade() {
+  try { const v = Number(localStorage.getItem(VEL_CHAVE)); if (VELOCIDADES.some(([, x]) => x === v)) return v; } catch { /* sem armazenamento */ }
+  return 1.1;
+}
 function falar(texto) {
   try {
     const s = window.speechSynthesis;
     s.cancel();
     const u = new SpeechSynthesisUtterance(texto);
-    u.lang = 'pt-BR'; u.rate = 0.95;
+    u.lang = 'pt-BR'; u.rate = lerVelocidade();
     const v = s.getVoices().find(x => /pt[-_]BR/i.test(x.lang));
     if (v) u.voice = v;
     s.speak(u);
@@ -1177,6 +1184,25 @@ function ListaPassos({ titulo, P }) {
   );
 }
 
+function VelocidadeVoz() {
+  const [vel, setVel] = useState(lerVelocidade);
+  if (!podeFalar) return null;
+  const escolher = (v) => {
+    setVel(v);
+    try { localStorage.setItem(VEL_CHAVE, String(v)); } catch { /* sem armazenamento */ }
+    falar('Assim vou ler os passos.');
+  };
+  return (
+    <div className="sv-card">
+      <h3>Velocidade da voz</h3>
+      <div className="sv-chips sv-vel" role="group" aria-label="Velocidade da voz">
+        {VELOCIDADES.map(([n, v]) => <button key={v} className="sv-chip" aria-pressed={vel === v} onClick={() => escolher(v)}>{n}</button>)}
+      </div>
+      <p className="sv-meta">Toque para ouvir. Vale só para este celular.</p>
+    </div>
+  );
+}
+
 function Guia({ ctx }) {
   const { gestao, config, P } = ctx;
   const [editar, setEditar] = useState(false);
@@ -1185,6 +1211,7 @@ function Guia({ ctx }) {
   return (
     <>
       <div className="sv-head"><h2>Guia rápido</h2>{gestao && <button className="sv-sm sv-ml" onClick={() => setEditar(true)}>Editar o guia</button>}</div>
+      <VelocidadeVoz />
       <ListaPassos titulo="Passo a passo" P={P.limpeza} />
       <ListaPassos titulo="Passo a passo da vistoria" P={P.vistoria} />
       <div className="sv-card"><h3>Seu dia</h3><ul className="sv-dia">{lerAgora(config.agora).map((f, i) => <li key={i}><b>{hh(f.inicio)}–{hh(f.fim)}</b><span>{f.texto}</span></li>)}</ul></div>
@@ -1365,6 +1392,7 @@ const CSS = `
 .sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
 .sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
+.sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
 .sv-n{font-size:18px;font-weight:800;width:92px;flex:none}
 .sv-i{flex:1;font-size:13px;color:var(--mut);line-height:1.3}
