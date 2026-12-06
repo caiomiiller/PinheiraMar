@@ -1029,8 +1029,10 @@ function Equipe({ avisar }) {
 }
 
 /* ───────────── Painel de TV (?servicos=tv) ───────────── */
+const ORDEM_TV = { limpando: 0, ajustar: 0, liberado: 1, vistoria: 1, sujo: 2, fotos: 3 };
+
 function PainelTV({ ctx, erroRede }) {
-  const { aptos, est, reservas, amanha, avisos, config, dia, tarefas } = ctx;
+  const { aptos, est, config, dia } = ctx;
   const [agora, setAgora] = useState(() => new Date());
   const [cheia, setCheia] = useState(false);
 
@@ -1051,21 +1053,18 @@ function PainelTV({ ctx, erroRede }) {
   const n = (...s) => lista.filter(a => s.includes(a.x.status)).length;
   const residenciais = [...new Set(aptos.map(a => a.residencial))];
   const recado = config.recado && config.recado.dia === dia ? config.recado.texto : '';
-  const aptoDe = (id) => aptos.find(a => a.id === id);
-  // agrupa uma lista por residencial, na ordem em que os residenciais aparecem
-  const porRes = (lst) => residenciais.map(r => [r, lst.filter(a => a.residencial === r)]).filter(([, l]) => l.length);
-  // na TV: pelo número do apartamento, do maior para o menor (Apto 317 … Apto 101)
-  const numero = (a) => { const m = String(a.nome || '').match(/\d+/); return m ? Number(m[0]) : 0; };
-  const ordemNum = (a, b) => numero(b) - numero(a) || a.ordem - b.ordem;
-  const ordemPiso = ordemNum;
-  const saidas = lista.filter(a => reservas[a.id]?.saida || (a.x.tipo === 'limpeza' && a.x.status !== 'livre')).sort(ordemPiso);
-  const chegadas = lista.filter(a => a.x.checkin).sort(ordemPiso);
-  const amanhaSai = Object.values(amanha).filter(r => r.saida).map(r => r.apto_id);
-  const amanhaChega = Object.values(amanha).filter(r => r.checkin);
-  const abertos = avisos.filter(v => !v.resolvido).slice(0, 4);
   const data0 = agora.toLocaleDateString('pt-BR', { timeZone: FUSO, weekday: 'long', day: 'numeric', month: 'long' });
   const data = data0.charAt(0).toUpperCase() + data0.slice(1);
-  const chegada = (x) => (x.status === 'pronto' ? ['Pronto', ST.pronto.c] : x.status === 'livre' ? ['Sem tarefa', ST.livre.c] : ['Falta', ST.limpando.c]);
+  // fila de cada residencial: só o que tem limpeza ou vistoria hoje.
+  // Primeiro os que recebem hóspedes hoje (saída e entrada no mesmo dia), depois os outros;
+  // dentro de cada grupo: o que está em andamento, o que já pode começar, o que espera a saída.
+  // Os prontos vão para o fim, apagados.
+  const numero = (a) => { const m = String(a.nome || '').match(/\d+/); return m ? Number(m[0]) : 0; };
+  const fila = (r) => lista.filter(a => a.residencial === r && a.x.status !== 'livre').sort((a, b) =>
+    (a.x.status === 'pronto') - (b.x.status === 'pronto')
+    || (b.x.checkin ? 1 : 0) - (a.x.checkin ? 1 : 0)
+    || (ORDEM_TV[a.x.status] ?? 9) - (ORDEM_TV[b.x.status] ?? 9)
+    || numero(b) - numero(a) || a.ordem - b.ordem);
 
   return (
     <div className="tv">
@@ -1091,65 +1090,40 @@ function PainelTV({ ctx, erroRede }) {
         );
       })()}
 
-      <main className="tv-main">
+      <main className="tv-main" style={{ gridTemplateColumns: `repeat(${Math.max(residenciais.length, 1)}, minmax(0,1fr))` }}>
         {residenciais.map(r => {
-          const grupo = lista.filter(a => a.residencial === r).sort(ordemPiso);
+          const lst = fila(r);
+          let pos = 0;
           return (
             <section key={r} className="tv-res">
-              <h2><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h2>
-              <div className="tv-grid">
-                {grupo.map(a => {
-                  const x = a.x, P = passosDe(x, ctx.P), feitos = x.passos.filter(Boolean).length, cor = ST[x.status].c;
-                  return (
-                    <div key={a.id} className={'tv-apt' + (x.status === 'livre' ? ' tv-livre' : '')} style={{ borderColor: cor, background: x.status === 'livre' ? undefined : cor + '26' }}>
-                      <div className="tv-apt-top"><b>{a.nome}</b>{x.checkin && <span className="sv-ci">14h</span>}</div>
-                      <div className="tv-piso">{a.piso}</div>
-                      <div className="tv-st" style={{ color: x.status === 'livre' ? undefined : cor }}>{stTexto(x)}</div>
-                      {x.status === 'limpando' && <div className="tv-bar"><i style={{ width: `${(feitos / P.length) * 100}%`, background: cor }} /></div>}
-                      <div className="tv-info">
-                        {x.status === 'limpando' ? `${feitos}/${P.length} · ${x.resp || ''}` : x.status === 'pronto' && x.fim ? `Pronto ${hm(x.fim)}` : x.status === 'liberado' && x.liberado_em ? `Saiu ${hm(x.liberado_em)}` : x.resp || ''}
+              <h2><Simbolo id={r} tam={34} /><span>{resInfo(r).n}</span></h2>
+              {lst.length ? (
+                <div className="tv-grid">
+                  {lst.map(a => {
+                    const x = a.x, P = passosDe(x, ctx.P), feitos = x.passos.filter(Boolean).length, cor = ST[x.status].c;
+                    const pronto = x.status === 'pronto';
+                    if (!pronto) pos += 1;
+                    return (
+                      <div key={a.id} className={'tv-apt' + (pronto ? ' tv-ok' : '')} style={{ borderColor: cor, background: pronto ? undefined : cor + '26' }}>
+                        <div className="tv-apt-top">
+                          <span className="tv-pos" style={{ background: pronto ? ST.pronto.c : cor }}>{pronto ? '✓' : pos}</span>
+                          <b>{a.nome}</b>
+                        </div>
+                        <div className="tv-piso"><span>{a.piso}</span>{x.checkin && !pronto && <span className="tv-prio">Prioridade</span>}</div>
+                        <div className="tv-st" style={{ color: cor }}>{stTexto(x)}</div>
+                        {x.status === 'limpando' && <div className="tv-bar"><i style={{ width: `${(feitos / P.length) * 100}%`, background: cor }} /></div>}
+                        <div className="tv-info">
+                          {x.status === 'limpando' ? `${feitos}/${P.length} · ${x.resp || ''}` : pronto && x.fim ? `Pronto ${hm(x.fim)}` : x.status === 'liberado' && x.liberado_em ? `Saiu ${hm(x.liberado_em)}` : x.resp || ''}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : <p className="tv-vazio">Nada para limpar hoje.</p>}
             </section>
           );
         })}
       </main>
-
-      <aside className="tv-side">
-        <section><h3>Saídas hoje <span>{saidas.length}</span></h3>
-          {saidas.length ? porRes(saidas).map(([r, l]) => (
-            <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
-              <ul>{l.map(a => <li key={a.id}><b>{a.nome}</b><span className="tv-pill" style={{ background: ST[a.x.status].c }}>{stTexto(a.x)}</span></li>)}</ul></div>
-          )) : <p>Nenhuma.</p>}</section>
-        <section><h3>Chegadas hoje · 14h <span>{chegadas.length}</span></h3>
-          {chegadas.length ? porRes(chegadas).map(([r, l]) => (
-            <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
-              <ul>{l.map(a => <li key={a.id}><b>{a.nome}</b>{reservas[a.id]?.hospedes_chegam ? <em>{reservas[a.id].hospedes_chegam} hósp.</em> : null}<span className="tv-pill" style={{ background: chegada(a.x)[1] }}>{chegada(a.x)[0]}</span></li>)}</ul></div>
-          )) : <p>Nenhuma.</p>}</section>
-        <section><h3>Amanhã</h3>
-          {residenciais.map(r => {
-            const daqui = (lst) => lst.map(aptoDe).filter(a => a && a.residencial === r).sort(ordemNum);
-            const sai = daqui(amanhaSai), chega = daqui(amanhaChega.map(x => x.apto_id));
-            return (
-              <div key={r} className="tv-sres"><h4><i style={{ background: resInfo(r).c }} />{resInfo(r).n}</h4>
-                <p><b>Saídas:</b> {sai.length ? sai.map(a => a.nome).join(', ') : 'nenhuma'}</p>
-                <p><b>Chegadas:</b> {chega.length ? chega.map(a => a.nome + (amanha[a.id]?.hospedes_chegam ? ` (${amanha[a.id].hospedes_chegam})` : '')).join(', ') : 'nenhuma'}</p></div>
-            );
-          })}</section>
-        {(() => {
-          const lt = lerTarefas(config.tarefas), feitas = lt.filter(t => tarefas[t]?.feito).length;
-          return (
-            <section><h3>Tarefas do dia <span>{feitas}/{lt.length}</span></h3>
-              <ul>{lt.map(t => <li key={t} className={tarefas[t]?.feito ? 'tv-feito' : ''}><b>{t}</b>{tarefas[t]?.feito ? <span className="tv-pill" style={{ background: ST.pronto.c }}>Feito</span> : <span className="tv-pill" style={{ background: '#3a4a5c' }}>Falta</span>}</li>)}</ul>
-            </section>
-          );
-        })()}
-        {abertos.length > 0 && <section><h3>Avisos abertos <span>{avisos.filter(v => !v.resolvido).length}</span></h3>
-          <ul>{abertos.map(v => <li key={v.id} className="tv-aviso"><b>{v.onde}</b> {v.oque}</li>)}</ul></section>}
-      </aside>
 
       <div className="tv-rodape">
         {!cheia && <button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>Tela cheia</button>}
@@ -1490,7 +1464,7 @@ const CSS = `
 .sv-tvurl{font-weight:800;word-break:break-all;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px}
 .sv-a{display:block;text-align:center;text-decoration:none;box-sizing:border-box}
 .tv{--tbg:#0c141c;--tcard:#16212c;--tink:#f1f5f9;--tmut:#9fb0c0;position:fixed;inset:0;background:var(--tbg);color:var(--tink);display:grid;
-  grid-template-columns:minmax(0,1fr) clamp(280px,24vw,520px);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top top" "rec rec" "main side";
+  grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"top" "rec" "main";
   font:clamp(14px,1.05vw,26px)/1.35 Montserrat,system-ui,sans-serif;overflow:hidden;cursor:default}
 .tv-top{grid-area:top;display:flex;align-items:center;gap:1.2vw;padding:1vw 1.6vw;border-bottom:1px solid #223041}
 .tv .sv-logo{width:clamp(36px,3vw,72px);height:clamp(36px,3vw,72px)}
@@ -1500,37 +1474,31 @@ const CSS = `
 .tv-counts b{display:block;font-size:clamp(20px,2.2vw,56px);line-height:1}.tv-counts span{font-size:.72em;font-weight:700}
 .tv-hora{font-size:clamp(28px,3.4vw,90px);font-weight:800;font-variant-numeric:tabular-nums;margin-left:1vw}
 .tv-recado{grid-area:rec;background:#1d3a55;padding:.6vw 1.6vw;font-size:1.15em}.tv-erro{background:#7a2a14}
-.tv-main{grid-area:main;overflow:auto;padding:1vw 1.6vw;display:flex;flex-direction:column;gap:1vw}
-.tv-res h2{display:flex;align-items:center;gap:.6vw;font-size:1.3em;margin:0 0 .6vw;color:var(--tink)}
+.tv-main{grid-area:main;overflow:auto;padding:1.2vw 1.6vw;display:grid;gap:2vw;align-items:start;align-content:start}
+.tv-res+.tv-res{border-left:1px solid #223041;padding-left:2vw}
+.tv-vazio{color:var(--tmut);font-size:1.2em;margin:.6vw 0}
+.tv-pos{flex:none;display:grid;place-items:center;width:1.7em;height:1.7em;border-radius:50%;color:#fff;font-weight:800;font-size:1.05em}
+.tv-piso{display:flex;align-items:center;gap:.5vw;min-height:1.6em}
+.tv-apt-top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tv-prio{margin-left:auto;background:#d1301b;color:#fff;border-radius:99px;padding:.15em .7em;font-size:.95em;font-weight:800;white-space:nowrap}
+.tv-ok{opacity:.45}
+.tv-res h2{display:flex;align-items:center;gap:.8vw;font-size:1.5em;margin:0 0 .9vw;color:var(--tink)}
 .tv-res h2 i{width:.8em;height:.8em;border-radius:50%}
-.tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(140px,10.5vw,280px),1fr));gap:.7vw}
+.tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(160px,13vw,340px),1fr));gap:.9vw}
 .tv-apt{background:var(--tcard);border-radius:.9vw;padding:.7vw .8vw;border-left:.45vw solid;min-height:7vw;display:flex;flex-direction:column;gap:.15vw}
-.tv-livre{opacity:.38;border-left-color:#3a4a5c!important}
-.tv-apt-top{display:flex;justify-content:space-between;align-items:center;gap:.4vw}.tv-apt-top b{font-size:1.45em;line-height:1.1}
+.tv-apt-top{display:flex;align-items:center;gap:.6vw}.tv-apt-top b{font-size:1.45em;line-height:1.1}
 .tv .sv-ci{font-size:.75em;padding:.1em .4em}
 .tv-piso{color:var(--tmut);font-size:.8em}
 .tv-st{font-weight:800;font-size:1.05em}
 .tv-bar{height:.45vw;min-height:5px;border-radius:99px;background:#2a3846;overflow:hidden}.tv-bar i{display:block;height:100%}
 .tv-info{color:var(--tmut);font-size:.82em;margin-top:auto}
-.tv-side{grid-area:side;border-left:1px solid #223041;padding:1vw 1.2vw;overflow:auto;display:flex;flex-direction:column;gap:1.1vw}
-.tv-side h3{margin:0 0 .4vw;font-size:1.1em;display:flex;justify-content:space-between}.tv-side h3 span{color:var(--tmut)}
-.tv-side ul{list-style:none;margin:0;padding:0}.tv-side li{display:flex;align-items:center;gap:.6vw;padding:.35vw 0;border-bottom:1px solid #223041}
-.tv-side li b{flex:1}.tv-side li em{color:var(--tmut);font-style:normal;font-size:.85em}
-.tv-side p{margin:.2vw 0;color:var(--tink)}
-.tv-sres+.tv-sres{margin-top:.6vw}
-.tv-sres h4{display:flex;align-items:center;gap:.45vw;margin:.3vw 0 .1vw;font-size:.85em;color:var(--tmut);text-transform:uppercase;letter-spacing:.04em}
-.tv-sres h4 i{width:.7em;height:.7em;border-radius:50%}
-@media (max-width:900px){.tv-sres+.tv-sres{margin-top:8px}.tv-sres h4{gap:6px}}
-.tv-pill{border-radius:99px;padding:.15em .6em;font-size:.75em;font-weight:800;color:#fff;white-space:nowrap}
-.tv-aviso{display:block!important;font-size:.9em}
 .tv-recado{display:flex;flex-wrap:wrap;gap:.4vw 2vw}.tv-agora b{color:#7fd6d6}
-.tv-feito b{color:var(--tmut);text-decoration:line-through}
 .tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:.35}.tv-rodape:hover{opacity:1}
 .tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
-@media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main" "side";overflow:visible;font-size:15px}
+@media (max-width:900px){.tv{position:static;min-height:100vh;grid-template-columns:1fr;grid-template-areas:"top" "rec" "main";overflow:visible;font-size:15px}
   .tv-top{flex-wrap:wrap;padding:12px}.tv-counts{order:3;width:100%;margin:0}.tv-counts div{flex:1;min-width:0;padding:6px 2px;border-radius:10px}
-  .tv-hora{margin-left:auto}.tv-main,.tv-side{padding:12px;overflow:visible}.tv-side{border-left:0;border-top:1px solid #223041}
+  .tv-hora{margin-left:auto}.tv-main{padding:12px;overflow:visible;grid-template-columns:1fr!important;gap:20px}.tv-res+.tv-res{border-left:0;padding-left:0}
   .tv-grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}.tv-apt{border-radius:12px;padding:10px;border-left-width:6px;min-height:0}
-  .tv-res h2{gap:8px;margin-bottom:8px}.tv-side li{gap:8px;padding:6px 0}.tv-rodape{position:static;padding:12px;opacity:1}}
+  .tv-res h2{gap:8px;margin-bottom:8px}.tv-rodape{position:static;padding:12px;opacity:1}}
 @media (prefers-reduced-motion:reduce){.sv *{transition:none!important;animation:none!important}}
 `;
