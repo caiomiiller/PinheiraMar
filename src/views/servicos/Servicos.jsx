@@ -15,7 +15,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import {
   sessaoAtual, aoMudarSessao, entrarEquipe, entrarGestao, sair, quemSou,
   carregarApartamentos, carregarDia, carregarLimpeza, carregarAvisos, carregarConfig,
-  gravarLimpeza, novoAviso, resolverAviso, reabrirAviso, atribuirAviso, gravarConfig, enviarFoto, linksFotos,
+  gravarLimpeza, novoAviso, resolverAviso, reabrirAviso, atribuirAviso, apagarAviso, gravarConfig, enviarFoto, linksFotos,
   apagarFotosAntigas, ouvirMudancas, equipeAPI, carregarNomesEquipe, carregarTarefas, marcarTarefa, DIAS_FOTOS,
 } from '../../lib/dadosServicos';
 import { MODO_DEMO } from '../../lib/config';
@@ -1091,6 +1091,11 @@ function Avisos({ ctx }) {
   const { avisos, dia, avisar, recarregar, gestao, quem } = ctx;
   const equipe = useEquipeAtiva(gestao);
   const [passar, setPassar] = useState(null);   // id do aviso com a escolha de pessoa aberta
+  const [apagar, setApagar] = useState(null);   // id do aviso à espera da confirmação de exclusão
+  const excluir = async (v) => {
+    try { await apagarAviso(v.id, v.foto); setApagar(null); recarregar({ avisos: true }); avisar('Aviso excluído'); }
+    catch { avisar('Não foi possível excluir. Tente de novo.'); }
+  };
   const logins = (equipe || []).map(p => p.login);
   const atribuir = async (v, p) => {
     try {
@@ -1175,6 +1180,17 @@ function Avisos({ ctx }) {
               ↺ Reabrir aviso
             </button>
           )}
+          {gestao && (apagar === v.id ? (
+            <div className="sv-apagar">
+              <span>Excluir este aviso de vez? Não dá para desfazer.</span>
+              <div className="sv-ed-acoes">
+                <button className="sv-sm sv-rm-forte" onClick={() => excluir(v)}>Sim, excluir</button>
+                <button className="sv-sm" onClick={() => setApagar(null)}>Não</button>
+              </div>
+            </div>
+          ) : (
+            <button className="sv-link sv-excluir" onClick={() => { setApagar(v.id); setPassar(null); }}>Excluir aviso</button>
+          ))}
           {gestao && passar === v.id && (
             <div className="sv-para-op sv-passar-op" role="group" aria-label="Quem vai resolver">
               {(equipe || []).map(p => (
@@ -1697,6 +1713,9 @@ const CSS = `
 .sv-passar{display:inline-flex;align-items:center;gap:6px}
 .sv-passar-op{margin-top:8px}
 .sv-reabrir{opacity:1}
+.sv-excluir{color:#d1301b;margin-top:6px;padding:6px 0;min-height:36px}
+.sv-apagar{margin-top:8px;padding:10px;border:2px solid #d1301b;border-radius:12px;font-weight:700}
+.sv-rm-forte{background:#d1301b!important;color:#fff!important;border-color:#d1301b!important}
 .sv-bloco-avisos{border:2px solid #d1301b}.sv-tag-aviso{background:#d1301b}
 .sv-filtro-info{background:var(--card);border-radius:10px;padding:8px 10px}
 .sv-donos{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}.sv-donos span{color:#fff;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:800}

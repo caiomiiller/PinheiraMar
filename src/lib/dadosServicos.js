@@ -232,6 +232,20 @@ export async function reabrirAviso(id) {
   if (error) throw error;
 }
 
+// gestão: apaga o aviso de vez (e a foto dele, se houver)
+export async function apagarAviso(id, foto) {
+  if (MODO_DEMO) {
+    demo.avisos = demo.avisos.filter(x => x.id !== id);
+    avisarDemo('limpeza_avisos');
+    return;
+  }
+  const c = await sb();
+  const { error, count } = await c.from('limpeza_avisos').delete({ count: 'exact' }).eq('id', id);
+  if (error) throw error;
+  if (!count) throw new Error('sem_permissao');
+  if (foto) await c.storage.from(BUCKET).remove([foto]).catch(() => {});   // a limpeza dos 15 dias apanha o que falhar
+}
+
 // gestão: passa um aviso para uma pessoa da equipe (login null = ninguém)
 export async function atribuirAviso(id, login, nome) {
   const campos = { responsavel: login || null, responsavel_nome: login ? String(nome || login).slice(0, 40) : null };
