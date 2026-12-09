@@ -11,7 +11,7 @@ const isoComOffset = (d) => d.toISOString().replace('Z', '+00:00');
 
 // Corpo da preferência — separado para ser testável sem rede. A janela de
 // pagamento fecha no próprio Mercado Pago (ver helpers.js: JANELA < HOLD).
-export function montarPreferencia({ reservaId, codigo, hospede, valor, descricao, base, agora = new Date() }) {
+export function montarPreferencia({ reservaId, codigo, hospede, valor, descricao, base, parcelas, agora = new Date() }) {
   const fim = new Date(agora.getTime() + MIN_JANELA_PAGAMENTO * 60000);
   return {
     items: [{
@@ -35,7 +35,9 @@ export function montarPreferencia({ reservaId, codigo, hospede, valor, descricao
     expiration_date_to: isoComOffset(fim),
     // Boleto fora: demora dias a compensar, incompatível com uma reserva que
     // segura as datas por minutos.
-    payment_methods: { excluded_payment_types: [{ id: 'ticket' }] },
+    // `parcelas` (só no pagamento total): até quantas vezes no cartão — os
+    // juros do parcelamento ficam por conta do comprador (conta do Mercado Pago)
+    payment_methods: { excluded_payment_types: [{ id: 'ticket' }], ...(parcelas ? { installments: parcelas } : {}) },
   };
 }
 

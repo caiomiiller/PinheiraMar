@@ -54,6 +54,8 @@ export function aplicarDesfechoPagamento(reservas, reservaId, payment, agoraISO 
   // pagamentos do Mercado Pago já registados nesta reserva + este
   const pagoTotal = arred(pago + (jaRegistado ? 0 : registosMP(principalAtual).reduce((s, x) => s + (Number(x.valor) || 0), 0)));
   const divergente = aprovado && esperado > 0 && pagoTotal + 0.009 < esperado;
+  // o hóspede escolheu pagar tudo no site (ver lib/reservas.js montarReservas)
+  const totalPago = principalAtual?.modoPagamento === 'total' && !divergente;
   const confirmadas = [];
   let mudou = false;
 
@@ -77,7 +79,7 @@ export function aplicarDesfechoPagamento(reservas, reservaId, payment, agoraISO 
         ? [{ id: uid(), descricao: 'Valor pago anteriormente (registo antigo)', data: r.criadoEm || agoraISO.slice(0, 10), valor: arred(r.valorPago) }]
         : (r.registrosPagamento || []);
       const registrosPagamento = principal
-        ? [...legado, { id: uid(), descricao: 'Pagamento via Mercado Pago (sinal)', data: agoraISO.slice(0, 10), valor: pago, mpId }]
+        ? [...legado, { id: uid(), descricao: `Pagamento via Mercado Pago (${totalPago ? 'total' : 'sinal'})`, data: agoraISO.slice(0, 10), valor: pago, mpId }]
         : legado;
       const valorPago = arred(registrosPagamento.reduce((s, x) => s + (Number(x.valor) || 0), 0));
       const base = { ...r, pagamentoMpId: mpId, pagamentoStatus: status, registrosPagamento, valorPago };
@@ -86,7 +88,9 @@ export function aplicarDesfechoPagamento(reservas, reservaId, payment, agoraISO 
         // datas ficam seguras (sem prazo) até o gestor decidir (Painel → avisos)
         return { ...base, expiraEm: null, pagamentoDivergente: { esperado, pago: pagoTotal, mpId, em: agoraISO } };
       }
-      const conf = { ...base, status: 'reservado', expiraEm: null, pagamentoConfirmadoEm: agoraISO };
+      // pagou o valor total (escolha do hóspede no site): fica já Confirmado;
+      // pagou o sinal: Reservado, como sempre (o resto é pago no check-in)
+      const conf = { ...base, status: totalPago ? 'confirmado' : 'reservado', expiraEm: null, pagamentoConfirmadoEm: agoraISO };
       confirmadas.push(conf.id);
       return conf;
     }

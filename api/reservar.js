@@ -16,6 +16,7 @@ import { mpConfigurado, criarPreferencia } from '../server/mercadopago.js';
 import { enviarConfirmacao, registarEnvio } from '../server/email.js';
 import { migrarDados } from '../src/lib/migracoes.js';
 import { MIN_HOLD_PAGAMENTO } from '../src/lib/helpers.js';
+import { configPagamentoTotal } from '../src/lib/precos.js';
 import {
   validarHospede, validarPedido, montarReservas, reservaParaHospede, hojeISO, provisoriaParaLimpar,
   pendentesDoHospede, MAX_PENDENTES_POR_HOSPEDE,
@@ -111,15 +112,17 @@ export default async function handler(req, res) {
   const ids = new Set(m.reservas.map(x => x.id));
   const aptos = m.orcamento.partes.map(p => p.apt);
   const grupo = m.reservas.map((reserva, i) => ({ reserva, apt: aptos[i] }));
-  const resposta = { ok: true, reservas: m.reservas.map(reservaParaHospede), total: m.total, sinal: m.sinal, initPoint: null };
+  const resposta = { ok: true, reservas: m.reservas.map(reservaParaHospede), total: m.total, sinal: m.sinal, modoPagamento: m.modoPagamento, initPoint: null };
 
-  // 2) pagamento online (se configurado): o valor é o sinal calculado aqui
+  // 2) pagamento online (se configurado): o valor é o calculado aqui — o sinal,
+  //    ou o total quando o hóspede escolheu pagar tudo
   if (pagamentoOnline && m.sinal > 0) {
     const [r1] = m.reservas;
     const pref = await criarPreferencia({
       reservaId: r1.id, codigo: r1.codigo, hospede: { nome: r1.hospede, email: r1.email }, valor: m.sinal,
-      descricao: `Sinal — ${m.residencial?.nome || 'Reserva'} — ${aptos.map(a => a.nome).join(' + ')}`,
+      descricao: `${m.modoPagamento === 'total' ? 'Pagamento total' : 'Sinal'} — ${m.residencial?.nome || 'Reserva'} — ${aptos.map(a => a.nome).join(' + ')}`,
       base: baseDoSite(req),
+      ...(m.modoPagamento === 'total' ? { parcelas: configPagamentoTotal(m.residencial).parcelasMax } : {}),
     });
     if (pref.ok) return responder(res, 200, { ...resposta, initPoint: pref.initPoint, pagamentoOnline: true });
 

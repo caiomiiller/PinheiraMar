@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check } from 'lucide-react';
-import { F } from '../../lib/constants';
+import { C, F } from '../../lib/constants';
 import { Card, PageHead, Btn, Field, TextInput, Select, NumberInput } from '../../components/ui';
 
 export function SettingsView({ data, update }) {
@@ -47,6 +47,26 @@ export function SettingsView({ data, update }) {
           <Field label="Hora de check-in" hint="Entrada a partir desta hora."><TextInput value={s.checkInHora} onChange={e => set('checkInHora', e.target.value)} /></Field>
           <Field label="Hora de check-out" hint="Saída até esta hora — permite turnover no mesmo dia."><TextInput value={s.checkOutHora} onChange={e => set('checkOutHora', e.target.value)} /></Field>
           <Field label="Sinal exigido (% do total)"><NumberInput min={0} max={100} value={s.sinalPct} onChange={e => set('sinalPct', Number(e.target.value))} /></Field>
+        </div>
+        {/* Pagamento do valor total — opção do hóspede ao reservar no site
+            (lib/precos.js configPagamentoTotal). Desconto fica a 0 até se
+            decidir oferecer; parcelas = o que o site anuncia (juros do cliente). */}
+        <div style={{ marginTop: 18, paddingTop: 16, borderTop: `1px solid ${C.line}` }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600, color: C.ink, cursor: 'pointer' }}>
+            <input type="checkbox" checked={s.pagamentoTotalAtivo === true} onChange={e => set('pagamentoTotalAtivo', e.target.checked)} style={{ width: 18, height: 18 }} />
+            Permitir que o hóspede pague o valor total ao reservar
+          </label>
+          <div style={{ fontSize: 12.5, color: C.inkSoft, margin: '4px 0 0 28px' }}>Desligado por padrão. Enquanto estiver ligado, todos os hóspedes deste residencial veem a opção no site.</div>
+          {s.pagamentoTotalAtivo === true && (
+            <div className="pm-dash-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginTop: 14 }}>
+              <Field label="Desconto para pagamento total (%)" hint="0 = sem desconto. Aparece ao hóspede só se for maior que 0.">
+                <NumberInput min={0} max={50} value={s.descontoPagamentoTotalPct ?? 0} onChange={e => set('descontoPagamentoTotalPct', Math.min(50, Math.max(0, Number(e.target.value) || 0)))} />
+              </Field>
+              <Field label="Parcelas no cartão (pagamento total)" hint="Anunciado no site como “em até Nx”. Juros por conta do cliente.">
+                <NumberInput min={1} max={24} value={s.parcelasMax ?? 12} onChange={e => set('parcelasMax', Math.min(24, Math.max(1, Math.floor(Number(e.target.value) || 12))))} />
+              </Field>
+            </div>
+          )}
         </div>
       </Card>
     </div>

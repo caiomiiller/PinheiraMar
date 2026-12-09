@@ -105,6 +105,32 @@ export function orcamentoReserva({ itens = [], seasons, taxas, checkIn, checkOut
   return { partes, total, sinal };
 }
 
+// Pagamento do valor total (opção do hóspede, ao lado do sinal). A
+// configuração vive no residencial (Painel → Dados do residencial):
+//   pagamentoTotalAtivo        — mostra a opção (por omissão: NÃO — liga-se no
+//                                painel em casos combinados com o cliente)
+//   descontoPagamentoTotalPct  — desconto para quem paga tudo (por omissão: 0)
+//   parcelasMax                — parcelas no cartão anunciadas (por omissão: 12)
+export function configPagamentoTotal(residencial = {}) {
+  const pct = Number(residencial?.descontoPagamentoTotalPct);
+  const parc = Math.floor(Number(residencial?.parcelasMax));
+  return {
+    ativo: residencial?.pagamentoTotalAtivo === true,
+    descontoPct: Number.isFinite(pct) ? Math.min(Math.max(pct, 0), 50) : 0,
+    parcelasMax: Number.isFinite(parc) && parc >= 1 ? Math.min(parc, 24) : 12,
+  };
+}
+
+// O que se paga agora conforme o modo escolhido: 'sinal' (como sempre) ou
+// 'total' (tudo agora, com o desconto do residencial, se houver).
+export function valorPagamento(orc, modo = 'sinal', descontoPct = 0) {
+  if (!orc) return null;
+  if (modo !== 'total') return { modo: 'sinal', valor: orc.sinal, desconto: 0, totalFinal: orc.total };
+  const desconto = arred(orc.total * (Math.max(0, Number(descontoPct) || 0) / 100));
+  const totalFinal = arred(orc.total - desconto);
+  return { modo: 'total', valor: totalFinal, desconto, totalFinal };
+}
+
 // "A partir de": o menor preço por noite que existe DE FACTO para este
 // apartamento daqui para a frente — nas temporadas por vir (e nas tarifas
 // rápidas dele). A tarifa base só entra se houver dias sem temporada.

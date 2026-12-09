@@ -7,7 +7,7 @@ import { Faixa, FAIXA_INDEX, BRAND } from '../../components/Brand';
 import { C, F, GOOGLE_RATING, R, SIMBOLO_RESIDENCIAL } from '../../lib/constants';
 import { whatsappUrl, msgApartamento, msgPedidoMinimo } from '../../lib/whatsapp';
 import { money, nights, ymd, today, addDays, isAvailable } from '../../lib/helpers';
-import { orcamentoReserva, regraNoites } from '../../lib/precos';
+import { orcamentoReserva, regraNoites, configPagamentoTotal } from '../../lib/precos';
 import { useIdioma } from '../../lib/i18n';
 import { montarLinkPesquisa, compartilharLink } from '../../lib/linkPesquisa';
 import { PhotoTile, FotoInteira } from '../../components/ui';
@@ -644,7 +644,7 @@ export function AptDetailPage({ apt, data, ci, co, hosp, setCi, setCo, setHosp, 
                 );
               })()}
 
-              <p style={{ textAlign: 'center', fontSize: 16, color: C.inkSoft, marginTop: 10 }}>{pedeWhats ? tr('ap_whats_nota') : tr('ap_sem_cobrancas', data.settings.sinalPct)}</p>
+              <p style={{ textAlign: 'center', fontSize: 16, color: C.inkSoft, marginTop: 10 }}>{pedeWhats ? tr('ap_whats_nota') : (configPagamentoTotal(data.settings).ativo ? tr('ap_sem_cobrancas_total', data.settings.sinalPct) : tr('ap_sem_cobrancas', data.settings.sinalPct))}</p>
             </div>
 
             {/* precisa de ajuda */}

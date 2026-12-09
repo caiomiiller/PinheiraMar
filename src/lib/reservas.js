@@ -7,7 +7,7 @@
 // o navegador só pede; o servidor confere tudo isto contra os dados atuais:
 // datas, capacidade, mínimo/máximo de noites, disponibilidade e preço.
 import { isAvailable, holdExpirado, nights, parseYMD, addDays, ymd, isTarifaRapida } from './helpers.js';
-import { orcamentoReserva, regraNoites, arred } from './precos.js';
+import { orcamentoReserva, regraNoites, arred, configPagamentoTotal, valorPagamento } from './precos.js';
 
 export const LIMITES = { maxNoites: 60, maxApartamentos: 2, diasSemTemporada: 365 };
 export const FUSO_RESIDENCIAIS = 'America/Sao_Paulo';
@@ -119,6 +119,21 @@ export function montarReservas(estado, pedido, validacao, { agoraISO = new Date(
     itens, seasons: estado.seasons, taxas: estado.taxasAdicionais, checkIn: pedido.checkIn, checkOut: pedido.checkOut,
     opcionais: pedido.opcionais || [], sinalPct: res1.sinalPct ?? 50,
   });
+  // Modo de pagamento escolhido pelo hóspede: 'sinal' (padrão) ou 'total'
+  // (só se o residencial o permitir). No total, o desconto do residencial
+  // (se houver) entra como uma linha negativa nos extras de cada reserva,
+  // repartido pelo valor de cada uma — assim sobrevive a edições no painel.
+  const cfgTotal = configPagamentoTotal(res1);
+  const modo = pedido.modoPagamento === 'total' && cfgTotal.ativo ? 'total' : 'sinal';
+  const pag = valorPagamento(orc, modo, cfgTotal.descontoPct);
+  const descPartes = orc.partes.map(() => 0);
+  if (modo === 'total' && pag.desconto > 0) {
+    let resto = pag.desconto;
+    orc.partes.forEach((p, i) => {
+      const d = i === orc.partes.length - 1 ? resto : arred(pag.desconto * (p.orcamento.total / (orc.total || 1)));
+      descPartes[i] = arred(d); resto = arred(resto - d);
+    });
+  }
   const existentes = new Set((estado.reservas || []).map(r => r.codigo));
   const codigo = gerarCodigo(existentes, aleatorio);
   const nome = String(pedido.hospede?.nome || '').trim().replace(/\s+/g, ' ');
@@ -135,8 +150,12 @@ export function montarReservas(estado, pedido, validacao, { agoraISO = new Date(
       email: String(pedido.hospede?.email || '').trim(), telefone: String(pedido.hospede?.telefone || '').trim(),
       pais: 'Brasil', adultos: p.hospedes, criancas: 0, hospedes: p.hospedes,
       precoNoite: Math.round(o.estadia / Math.max(1, o.noites)), precoTabela: o.estadia,
-      extras: [...o.obrigatorios, ...o.opcionais].map(e => ({ id: novoId(aleatorio), taxaId: e.taxaId, nome: e.nome, tipo: e.tipo, por: e.por, qtd: e.qtd, preco: e.preco })),
-      total: o.total, sinal: i === 0 ? orc.sinal : 0, valorPago: 0,
+      extras: [
+        ...[...o.obrigatorios, ...o.opcionais].map(e => ({ id: novoId(aleatorio), taxaId: e.taxaId, nome: e.nome, tipo: e.tipo, por: e.por, qtd: e.qtd, preco: e.preco })),
+        ...(descPartes[i] > 0 ? [{ id: novoId(aleatorio), nome: `Desconto pagamento total (${cfgTotal.descontoPct}%)`, tipo: 'desconto', por: 'estadia', qtd: 1, preco: -descPartes[i] }] : []),
+      ],
+      total: arred(o.total - descPartes[i]), sinal: i === 0 ? pag.valor : 0, valorPago: 0,
+      ...(modo === 'total' ? { modoPagamento: 'total' } : {}),
       status: 'pendente', origem: 'Site', checkinRealizado: false, checkoutRealizado: false, enviarEmail: true,
       nota: outro ? `Reserva conjunta com ${outro.apt.nome}` : '',
       criadoEm: hoje || agoraISO.slice(0, 10), idioma: pedido.idioma || 'pt',
@@ -145,7 +164,8 @@ export function montarReservas(estado, pedido, validacao, { agoraISO = new Date(
     else if (orc.partes.length > 1) r.pagamentoRef = id1;
     return r;
   });
-  return { reservas, total: orc.total, sinal: orc.sinal, orcamento: orc, residencial: res1 };
+  // `sinal` = o que se paga agora (o sinal, ou o total no modo 'total')
+  return { reservas, total: pag.totalFinal, sinal: pag.valor, modoPagamento: modo, desconto: pag.desconto, orcamento: orc, residencial: res1 };
 }
 
 // Quantas reservas do site este hóspede (mesmo e-mail ou telefone) tem ainda
@@ -166,6 +186,7 @@ export function pendentesDoHospede(reservas = [], hospede = {}, agora = Date.now
 export const reservaParaHospede = (r) => ({
   id: r.id, codigo: r.codigo, apartamentoId: r.apartamentoId, checkIn: r.checkIn, checkOut: r.checkOut,
   hospede: r.hospede, email: r.email, hospedes: r.hospedes, total: r.total, sinal: r.sinal, status: r.status,
+  ...(r.modoPagamento ? { modoPagamento: r.modoPagamento } : {}),
 });
 
 // Arrumação: provisórias do site que passaram do prazo há mais de 24 h e

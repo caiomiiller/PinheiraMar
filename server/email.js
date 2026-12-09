@@ -112,6 +112,13 @@ export function parametrosEmail(grupo, residencial, { site } = {}) {
       : 'Recebemos sua reserva. Para garanti-la, falta o pagamento do sinal: vamos entrar em contato pelo WhatsApp ou por e-mail com as instruções.',
     horarios,
   };
+  // O hóspede escolheu pagar o valor total no site: não há saldo no check-in.
+  if (r1.modoPagamento === 'total') {
+    params.rotulo_sinal = pagou ? 'Pago (valor total)' : 'Valor total a pagar';
+    params.mensagem = confirmada
+      ? 'Pagamento total confirmado! Não há nada a pagar no check-in.'
+      : 'Recebemos sua reserva. Para garanti-la, falta o pagamento do valor total: vamos entrar em contato pelo WhatsApp ou por e-mail com as instruções.';
+  }
   // Cortesia (estadia oferecida): confirmada e sem nenhum valor — o e-mail não
   // pode dizer "falta o pagamento do sinal" nem mostrar totais. O template é o
   // mesmo; só mudam os textos e os valores.

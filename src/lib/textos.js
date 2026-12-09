@@ -44,6 +44,7 @@ const pt = {
   bk_ver_politica: 'Ver política completa', bk_escolher_outras_datas: 'Escolher outras datas',
   bk_falar_whatsapp: 'Falar conosco pelo WhatsApp',
   bk_duas_reservas: 'Serão feitas 2 reservas ligadas, no mesmo nome e com um só pagamento.',
+  bk_pag_titulo: 'Como prefere pagar?', bk_pag_sinal: (p) => `Sinal de ${p}% agora`, bk_pag_sinal_desc: (v) => `Restante de ${v} no check-in`, bk_pag_total: 'Valor total agora', bk_pag_total_desc: 'Nada a pagar no check-in', bk_pag_parcelas: (n) => `Em até ${n}x no cartão`, bk_pag_desconto: (p, v) => `Desconto de ${p}% (−${v})`, bk_confirmar_total: (v) => `Pagar ${v}`, bk_total_confirma: 'O pagamento confirma a reserva.', bk_nada_cobrado_manual_total: 'Nada é cobrado pelo site: combinamos o pagamento do valor total com você depois.',
   bk_sinal_confirma: 'O pagamento do sinal confirma a reserva.',
 
   /* erros ao reservar (vêm do servidor) */
@@ -152,7 +153,7 @@ const pt = {
   ap_btn_minimo: (n) => `Mínimo de ${n} noites`, ap_btn_maximo: (n) => `Máximo de ${n} noites`,
   ap_btn_adicione_segundo: 'Adicione o 2º apartamento', ap_btn_escolha_segundo: 'Escolha o 2º apartamento',
   ap_btn_segundo_indisponivel: (n) => `${n} indisponível`, ap_btn_capacidade: (h) => `Faltam lugares para ${h} pessoas`,
-  ap_btn_reservar: 'Reservar agora', ap_sem_cobrancas: (p) => `Nada é cobrado até você confirmar · ${p}% de sinal para reservar`,
+  ap_btn_reservar: 'Reservar agora', ap_sem_cobrancas: (p) => `Nada é cobrado até você confirmar · ${p}% de sinal para reservar`, ap_sem_cobrancas_total: (p) => `Nada é cobrado até você confirmar · sinal de ${p}% ou o valor total`,
   ap_precisa_ajuda: 'Precisa de ajuda?', ap_fale_whatsapp: 'Fale conosco no WhatsApp',
   ap_ver_detalhes_preco: 'Ver detalhes do preço', ap_reservar_curto: 'Reservar', ap_ocupado_datas: 'Ocupado nestas datas',
   ap_mudar_datas: 'Mudar datas', ap_falta_detalhe: 'Falta um detalhe para reservar',
@@ -244,6 +245,7 @@ const es = {
   bk_ver_politica: 'Ver la política completa', bk_escolher_outras_datas: 'Elegir otras fechas',
   bk_falar_whatsapp: 'Hablar con nosotros por WhatsApp',
   bk_duas_reservas: 'Se harán 2 reservas vinculadas, al mismo nombre y con un solo pago.',
+  bk_pag_titulo: '¿Cómo prefiere pagar?', bk_pag_sinal: (p) => `Seña del ${p}% ahora`, bk_pag_sinal_desc: (v) => `Resto de ${v} en el check-in`, bk_pag_total: 'Valor total ahora', bk_pag_total_desc: 'Nada que pagar en el check-in', bk_pag_parcelas: (n) => `Hasta ${n} cuotas con tarjeta`, bk_pag_desconto: (p, v) => `Descuento del ${p}% (−${v})`, bk_confirmar_total: (v) => `Pagar ${v}`, bk_total_confirma: 'El pago confirma la reserva.', bk_nada_cobrado_manual_total: 'No se cobra nada en el sitio: acordamos el pago del valor total con usted después.',
   bk_sinal_confirma: 'El pago de la seña confirma la reserva.',
 
   err_indisponivel: 'Otra persona acaba de reservar estas fechas. Elija otras fechas.',
@@ -347,7 +349,7 @@ const es = {
   ap_btn_minimo: (n) => `Mínimo ${n} noches`, ap_btn_maximo: (n) => `Máximo ${n} noches`,
   ap_btn_adicione_segundo: 'Agregue el 2.º departamento', ap_btn_escolha_segundo: 'Elija el 2.º departamento',
   ap_btn_segundo_indisponivel: (n) => `${n} no disponible`, ap_btn_capacidade: (h) => `Faltan lugares para ${h} personas`,
-  ap_btn_reservar: 'Reservar ahora', ap_sem_cobrancas: (p) => `No se cobra nada hasta confirmar · ${p}% de seña para reservar`,
+  ap_btn_reservar: 'Reservar ahora', ap_sem_cobrancas: (p) => `No se cobra nada hasta confirmar · ${p}% de seña para reservar`, ap_sem_cobrancas_total: (p) => `No se cobra nada hasta confirmar · seña del ${p}% o el valor total`,
   ap_precisa_ajuda: '¿Necesita ayuda?', ap_fale_whatsapp: 'Escríbanos por WhatsApp',
   ap_ver_detalhes_preco: 'Ver el detalle del precio', ap_reservar_curto: 'Reservar', ap_ocupado_datas: 'Ocupado en estas fechas',
   ap_mudar_datas: 'Cambiar fechas', ap_falta_detalhe: 'Falta un detalle para reservar',
@@ -445,6 +447,7 @@ const en = {
   bk_ver_politica: 'See the full policy', bk_escolher_outras_datas: 'Choose other dates',
   bk_falar_whatsapp: 'Talk to us on WhatsApp',
   bk_duas_reservas: 'Two linked bookings will be made, under the same name and with a single payment.',
+  bk_pag_titulo: 'How would you like to pay?', bk_pag_sinal: (p) => `${p}% deposit now`, bk_pag_sinal_desc: (v) => `Balance of ${v} at check-in`, bk_pag_total: 'Full amount now', bk_pag_total_desc: 'Nothing to pay at check-in', bk_pag_parcelas: (n) => `Up to ${n} card installments`, bk_pag_desconto: (p, v) => `${p}% discount (−${v})`, bk_confirmar_total: (v) => `Pay ${v}`, bk_total_confirma: 'Payment confirms the booking.', bk_nada_cobrado_manual_total: "Nothing is charged on the site: we'll arrange the full payment with you afterwards.",
   bk_sinal_confirma: 'Paying the deposit confirms the booking.',
 
   err_indisponivel: 'Someone else just booked these dates. Please choose other dates.',
@@ -549,7 +552,7 @@ const en = {
   ap_btn_minimo: (n) => `Minimum ${n} nights`, ap_btn_maximo: (n) => `Maximum ${n} nights`,
   ap_btn_adicione_segundo: 'Add the 2nd apartment', ap_btn_escolha_segundo: 'Choose the 2nd apartment',
   ap_btn_segundo_indisponivel: (n) => `${n} unavailable`, ap_btn_capacidade: (h) => `Not enough room for ${h} guests`,
-  ap_btn_reservar: 'Book now', ap_sem_cobrancas: (p) => `Nothing is charged until you confirm · ${p}% deposit to book`,
+  ap_btn_reservar: 'Book now', ap_sem_cobrancas: (p) => `Nothing is charged until you confirm · ${p}% deposit to book`, ap_sem_cobrancas_total: (p) => `Nothing is charged until you confirm · ${p}% deposit or the full amount`,
   ap_precisa_ajuda: 'Need help?', ap_fale_whatsapp: 'Message us on WhatsApp',
   ap_ver_detalhes_preco: 'See price details', ap_reservar_curto: 'Book', ap_ocupado_datas: 'Booked on these dates',
   ap_mudar_datas: 'Change dates', ap_falta_detalhe: 'One more detail to book',

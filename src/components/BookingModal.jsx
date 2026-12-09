@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { ChevronDown, Minus, Plus, PawPrint, Umbrella, SquareParking, Sparkles, Users, Home, AlertCircle, MessageCircle, Clock } from 'lucide-react';
 import { C, R } from '../lib/constants';
 import { money, MIN_PRAZO_INFORMADO, primeiraRegraPolitica } from '../lib/helpers';
-import { orcamentoReserva } from '../lib/precos';
+import { orcamentoReserva, configPagamentoTotal, valorPagamento } from '../lib/precos';
 import { validarHospede } from '../lib/reservas';
 import { guardarUltimaReserva } from '../lib/dadosPublico';
 import { useIdioma } from '../lib/i18n';
@@ -72,8 +72,16 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
   });
   const o1 = orc?.partes[0]?.orcamento;
   const o2 = orc?.partes[1]?.orcamento;
-  const total = orc?.total || 0;
   const sinal = orc?.sinal || 0;
+  // Sinal (padrão) ou valor total — o servidor refaz a mesma conta e cobra
+  // o que sair de lá (lib/precos.js valorPagamento).
+  const cfgTotal = configPagamentoTotal(data.settings);
+  const podeTotal = cfgTotal.ativo && sinal > 0 && sinal < (orc?.total || 0);
+  const [modo, setModo] = useState('sinal');
+  const modoEfetivo = podeTotal ? modo : 'sinal';
+  const pag = valorPagamento(orc, modoEfetivo, cfgTotal.descontoPct);
+  const total = pag?.totalFinal || 0;
+  const valorAgora = pag?.valor || 0;
   // o servidor diz se o botão final leva a um pagamento (Mercado Pago) ou a um pedido de reserva
   const pagarOnline = !!data.pagamentoOnline && sinal > 0;
   const noites = o1?.noites || 0;
@@ -99,7 +107,7 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
       itens: [{ apartamentoId: apt.id, hospedes: g }, ...(hasApt2 ? [{ apartamentoId: apt2.id, hospedes: gB }] : [])],
       checkIn: ci, checkOut: co, opcionais,
       hospede: { nome: nome.trim(), email: email.trim(), telefone: tel.trim() },
-      totalEsperado: total, sinalEsperado: sinal, idioma: lang, website,
+      totalEsperado: total, sinalEsperado: valorAgora, modoPagamento: modoEfetivo, idioma: lang, website,
     };
     const r = await onReservar(pedido);
     if (r.ok) {
@@ -113,6 +121,32 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
     if (r.erro === 'dados_hospede') { setErroCampos(r.campos || {}); setStep('dados'); return; }
     setErroEnvio(r);
   };
+
+  // Escolha "sinal agora" × "valor total agora" — a mesma nos dois passos
+  const pagTotal = podeTotal ? valorPagamento(orc, 'total', cfgTotal.descontoPct) : null;
+  const opcaoPag = (id, titulo, valor, linhas) => {
+    const sel = modoEfetivo === id;
+    return (
+      <label key={id} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '14px 14px', borderRadius: R.cartao, border: `${sel ? 2 : 1}px solid ${sel ? C.acao : C.line}`, background: sel ? C.espuma : C.superficie, cursor: 'pointer', margin: sel ? 0 : 1 }}>
+        <input type="radio" name="pm-modo-pagamento" checked={sel} onChange={() => setModo(id)} style={{ width: 20, height: 20, marginTop: 2, accentColor: C.acao, flexShrink: 0 }} />
+        <span style={{ flex: 1, minWidth: 0, display: 'grid', gap: 3 }}>
+          <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 17, fontWeight: 700, color: C.ink }}><span>{titulo}</span><span style={{ whiteSpace: 'nowrap' }}>{money(valor)}</span></span>
+          {linhas.filter(Boolean).map((l, i) => <span key={i} style={{ fontSize: 15.5, color: C.inkSoft }}>{l}</span>)}
+        </span>
+      </label>
+    );
+  };
+  const escolhaPagamento = podeTotal ? (
+    <div role="radiogroup" aria-label={tr('bk_pag_titulo')} style={{ display: 'grid', gap: 10 }}>
+      <div style={{ fontSize: 17, fontWeight: 700, color: C.ink }}>{tr('bk_pag_titulo')}</div>
+      {opcaoPag('sinal', tr('bk_pag_sinal', data.settings.sinalPct), sinal, [tr('bk_pag_sinal_desc', money((orc?.total || 0) - sinal))])}
+      {opcaoPag('total', tr('bk_pag_total'), pagTotal.valor, [
+        tr('bk_pag_total_desc'),
+        pagTotal.desconto > 0 ? tr('bk_pag_desconto', cfgTotal.descontoPct, money(pagTotal.desconto)) : null,
+        pagarOnline ? tr('bk_pag_parcelas', cfgTotal.parcelasMax) : null,
+      ])}
+    </div>
+  ) : null;
 
   const modalNav = { onClose, onBack: stepIdx > 0 ? goBack : undefined, progress: { step: stepIdx + 1, total: steps.length }, wide: true, rotuloVoltar: tr('ap_voltar'), rotuloFechar: tr('ap_fechar') };
   const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '16px 0', borderBottom: `1px solid ${C.line}` };
@@ -186,6 +220,12 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
             </div>
           </div>
 
+          {escolhaPagamento ? (
+            <div style={{ marginTop: 16, display: 'grid', gap: 8 }}>
+              {escolhaPagamento}
+              <div style={{ fontSize: 16, color: C.inkSoft, marginTop: 2 }}>{pagarOnline ? tr('bk_nada_cobrado') : (modoEfetivo === 'total' ? tr('bk_nada_cobrado_manual_total') : tr('bk_nada_cobrado_manual'))}</div>
+            </div>
+          ) : (
           <div style={{ marginTop: 16, padding: '14px 16px', borderRadius: R.cartao, background: C.espuma, display: 'grid', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 16.5, fontWeight: 700, color: C.acaoEscura }}>
               <span>{tr('bk_sinal_para_reservar', data.settings.sinalPct)}</span><span>{money(sinal)}</span>
@@ -195,6 +235,7 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
             </div>
             <div style={{ fontSize: 16, color: C.inkSoft, marginTop: 2 }}>{pagarOnline ? tr('bk_nada_cobrado') : tr('bk_nada_cobrado_manual')}</div>
           </div>
+          )}
         </div>
       </Modal>
     );
@@ -270,7 +311,7 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
   const textoErro = erroEnvio ? tr(MENSAGEM_ERRO[erroEnvio.erro] || 'err_generico', erroEnvio) : null;
   return (
     <Modal {...modalNav} title={tr('bk_titulo_revisao')} subtitle={nomes}
-      footer={<Btn variant="accent" disabled={paying} style={{ width: '100%', minHeight: 52, fontSize: 16, opacity: paying ? .6 : 1 }} onClick={handleConfirm}>{paying ? (pagarOnline ? tr('bk_processando') : tr('bk_processando_manual')) : (pagarOnline ? tr('bk_confirmar', money(sinal)) : tr('bk_confirmar_manual'))}</Btn>}>
+      footer={<Btn variant="accent" disabled={paying} style={{ width: '100%', minHeight: 52, fontSize: 16, opacity: paying ? .6 : 1 }} onClick={handleConfirm}>{paying ? (pagarOnline ? tr('bk_processando') : tr('bk_processando_manual')) : (pagarOnline ? (modoEfetivo === 'total' ? tr('bk_confirmar_total', money(valorAgora)) : tr('bk_confirmar', money(sinal))) : tr('bk_confirmar_manual'))}</Btn>}>
       <div style={{ fontSize: 17.5 }}>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', paddingBottom: 16, borderBottom: `1px solid ${C.line}`, marginBottom: 4 }}>
           <div style={{ width: 64, height: 64, borderRadius: R.cartao, overflow: 'hidden', flexShrink: 0 }}><PhotoTile apt={apt} h={64} radius={R.cartao} /></div>
@@ -304,10 +345,14 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
           )}
         </div>
 
+        {escolhaPagamento ? (
+          <div style={{ padding: '14px 0', borderBottom: `1px solid ${C.line}` }}>{escolhaPagamento}</div>
+        ) : (
         <div style={{ padding: '14px 0', borderBottom: `1px solid ${C.line}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <span style={{ fontSize: 17.5, fontWeight: 700, color: C.acaoEscura }}>{tr('bk_sinal_agora', data.settings.sinalPct)}</span>
           <span style={{ fontSize: 17, fontWeight: 700, color: C.acaoEscura }}>{money(sinal)}</span>
         </div>
+        )}
         {/* prazo dito ao hóspede: 5 min a menos do que o link do Mercado Pago vale (ver helpers.js) */}
         {pagarOnline && (
           <div style={{ padding: '12px 0', borderBottom: `1px solid ${C.line}`, display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 17, color: C.ink, lineHeight: 1.5 }}>
@@ -337,7 +382,7 @@ export function BookingModal({ sel, ci, co, data, onClose, onReservar, onConfirm
         )}
 
         {hasApt2 && <p style={{ fontSize: 16, color: C.inkSoft, marginTop: 12, marginBottom: 0, background: C.espuma, borderRadius: R.campo, padding: '8px 10px' }}>{tr('bk_duas_reservas')}</p>}
-        <p style={{ fontSize: 16, color: C.inkSoft, marginTop: 10, marginBottom: 0 }}>{tr('bk_sinal_confirma')}</p>
+        <p style={{ fontSize: 16, color: C.inkSoft, marginTop: 10, marginBottom: 0 }}>{modoEfetivo === 'total' ? tr('bk_total_confirma') : tr('bk_sinal_confirma')}</p>
       </div>
     </Modal>
   );
