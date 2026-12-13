@@ -86,3 +86,26 @@ export function receitaPeriodo({ reservas = [], apartamentos = [], inicio, fim, 
   }
   return Math.round(total * 100) / 100;
 }
+
+// Reservas FEITAS (negociadas) em cada mês de um ano, pela data em que
+// entraram no sistema (criadoEm) — não pela data da estadia. Serve para ver
+// em que meses as pessoas mais reservam. Conta o que é procura real: sem
+// canceladas, bloqueios, cortesias e pedidos do site com prazo vencido. As
+// reservas importadas do sistema antigo trazem a data de criação original,
+// então entram. As sem data de criação ficam fora e são contadas em semData.
+export function reservasFeitasPorMes({ reservas = [], apartamentos = [], ano, agora = Date.now() }) {
+  const ids = new Set(apartamentos.map(a => a.id));
+  const meses = Array(12).fill(0);
+  let semData = 0;
+  const prefixo = String(ano);
+  for (const r of reservas) {
+    if (!r || !ids.has(r.apartamentoId)) continue;
+    if (r.status === 'cancelada' || r.status === 'bloqueio' || r.status === 'cortesia' || holdExpirado(r, agora)) continue;
+    const criada = String(r.criadoEm || '').slice(0, 10);
+    if (!criada) { semData += 1; continue; }
+    if (criada.slice(0, 4) !== prefixo) continue;
+    const m = Number(criada.slice(5, 7)) - 1;
+    if (m >= 0 && m < 12) meses[m] += 1;
+  }
+  return { meses, total: meses.reduce((a, b) => a + b, 0), semData };
+}

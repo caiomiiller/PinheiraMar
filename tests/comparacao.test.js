@@ -62,3 +62,35 @@ describe('comparação de períodos (somente leitura)', () => {
     expect(JSON.stringify(reservas)).toBe(copia);
   });
 });
+
+// ── Reservas feitas por mês (data de criação) ─────────────────────────────
+import { reservasFeitasPorMes } from '../src/lib/comparacao.js';
+describe('reservasFeitasPorMes', () => {
+  const apts = [{ id: 'a1', residencialId: 'pinheiramar' }, { id: 'b1', residencialId: 'novoimovel' }];
+  const base = { checkIn: '2027-01-05', checkOut: '2027-01-10', status: 'confirmado' };
+  const reservas = [
+    { ...base, id: 1, apartamentoId: 'a1', criadoEm: '2026-11-03T10:00:00Z' },
+    { ...base, id: 2, apartamentoId: 'a1', criadoEm: '2026-11-20' },
+    { ...base, id: 3, apartamentoId: 'b1', criadoEm: '2026-12-01' },
+    { ...base, id: 4, apartamentoId: 'a1', criadoEm: '2026-11-04', status: 'cancelada' },
+    { ...base, id: 5, apartamentoId: 'a1', criadoEm: '2026-11-04', status: 'cortesia' },
+    { ...base, id: 6, apartamentoId: 'a1', criadoEm: '2026-11-04', status: 'bloqueio' },
+    { ...base, id: 7, apartamentoId: 'a1', criadoEm: '2025-11-04' },
+    { ...base, id: 8, apartamentoId: 'a1' },
+  ];
+  it('conta por mês de criação, sem canceladas, cortesias e bloqueios', () => {
+    const r = reservasFeitasPorMes({ reservas, apartamentos: apts, ano: 2026 });
+    expect(r.meses[10]).toBe(2);
+    expect(r.meses[11]).toBe(1);
+    expect(r.total).toBe(3);
+    expect(r.semData).toBe(1);
+  });
+  it('respeita o filtro de residencial (apartamentos passados)', () => {
+    const r = reservasFeitasPorMes({ reservas, apartamentos: [apts[1]], ano: 2026 });
+    expect(r.total).toBe(1);
+    expect(r.meses[11]).toBe(1);
+  });
+  it('outro ano conta só as desse ano', () => {
+    expect(reservasFeitasPorMes({ reservas, apartamentos: apts, ano: 2025 }).meses[10]).toBe(1);
+  });
+});

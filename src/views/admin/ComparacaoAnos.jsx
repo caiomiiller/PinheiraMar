@@ -11,7 +11,7 @@ import { ChevronLeft, ChevronRight, Link2, Unlink, Eye } from 'lucide-react';
 import { C, R } from '../../lib/constants';
 import { parseYMD, ymd, today, addDays, holidaysOn, WD, fmtShort, holdExpirado } from '../../lib/helpers';
 import { Card, Select, STATUS, barBackground, displayStatus } from '../../components/ui';
-import { periodoDoMes, indicadoresPeriodo, corteEquivalente, receitaPeriodo } from '../../lib/comparacao';
+import { periodoDoMes, indicadoresPeriodo, corteEquivalente, receitaPeriodo, reservasFeitasPorMes } from '../../lib/comparacao';
 
 const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -136,6 +136,62 @@ function Cabecalho({ dias, colW, hojeISO }) {
   );
 }
 
+// "Reservas feitas por mês": os 12 meses dos dois anos lado a lado, pela
+// data em que a reserva foi feita — mostra em que meses as pessoas mais
+// reservam. O mês escolhido no período fica destacado.
+const COR_PERIODO = '#3E8FB0';
+function GraficoFeitas({ anoA, anoB, feitasA, feitasB, mesA, mesB, mesAtual }) {
+  const max = Math.max(1, ...feitasA.meses, ...feitasB.meses);
+  const ALT = 120;
+  const legenda = (cor, txt) => (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ width: 12, height: 12, borderRadius: 3, background: cor }} /> {txt}
+    </span>
+  );
+  const corB = 'rgba(140,150,170,.55)';
+  return (
+    <Card style={{ padding: '14px 16px', borderRadius: R.cartao, marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, color: C.ink }}>Reservas feitas por mês</div>
+        <div style={{ fontSize: 12, color: C.inkSoft }}>pela data em que o hóspede reservou, não pela data da estadia</div>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 14, fontSize: 12.5, color: C.inkSoft }}>
+          {legenda(corB, `${anoB} · ${feitasB.total}`)}
+          {legenda(COR_PERIODO, `${anoA} · ${feitasA.total}`)}
+        </div>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(12, minmax(40px, 1fr))', gap: 6, minWidth: 12 * 46 }}>
+          {MESES_CURTOS.map((m, i) => {
+            const vB = feitasB.meses[i], vA = feitasA.meses[i];
+            // meses que ainda não chegaram no ano do período ficam vazios
+            const futuroA = !!mesAtual && (anoA > mesAtual.ano || (anoA === mesAtual.ano && i > mesAtual.mes));
+            const destaque = i === mesA || i === mesB;
+            const barra = (v, cor, vazio) => (
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', height: ALT }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: vazio ? 'transparent' : (v > 0 ? C.ink : C.inkSoft), marginBottom: 2 }}>{vazio ? '·' : v}</span>
+                <div style={{ width: '100%', maxWidth: 22, height: vazio ? 0 : Math.max(v > 0 ? 3 : 0, Math.round(v / max * (ALT - 18))), background: cor, borderRadius: '4px 4px 0 0' }} />
+              </div>
+            );
+            return (
+              <div key={m} title={`${m}: ${vB} em ${anoB} · ${futuroA ? '—' : vA} em ${anoA}`}
+                style={{ borderRadius: R.campo, padding: '4px 2px 0', background: destaque ? C.espuma : 'transparent' }}>
+                <div style={{ display: 'flex', gap: 3, alignItems: 'flex-end', borderBottom: `1px solid ${C.line}` }}>
+                  {barra(vB, corB, false)}
+                  {barra(vA, COR_PERIODO, futuroA)}
+                </div>
+                <div style={{ textAlign: 'center', fontSize: 11.5, padding: '4px 0', color: destaque ? C.ink : C.inkSoft, fontWeight: destaque ? 700 : 500, textTransform: 'uppercase' }}>{m}</div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {(feitasA.semData + feitasB.semData) > 0 && (
+        <div style={{ fontSize: 11.5, color: C.inkSoft, marginTop: 6 }}>{feitasA.semData} reserva(s) sem data de criação ficam fora do gráfico.</div>
+      )}
+    </Card>
+  );
+}
+
 export function ComparacaoAnos({ data }) {
   const hoje = today();
   const hojeISO = ymd(hoje);
@@ -165,7 +221,13 @@ export function ComparacaoAnos({ data }) {
   const pB = { inicio: ymd(inicioB), fim: ymd(addDays(inicioB, nDias)) };
   const totalDias = 2 * nDias;
 
-  const apartamentos = data.apartamentos || [];
+  // Filtro por residencial (a pedido do Caio, 2026-12-13): o Caminho do Mar
+  // só começou neste ano, então "Todos" mistura um ano com 1 residencial e
+  // outro com 2. Escolher um residencial filtra cards, gráfico e grade.
+  // Fica só na memória da tela (esta vista não grava nada no navegador).
+  const residenciais = data.residenciais || [];
+  const [residencial, setResidencial] = useState('todos');
+  const apartamentos = useMemo(() => (data.apartamentos || []).filter(a => residencial === 'todos' || a.residencialId === residencial), [data.apartamentos, residencial]);
   const reservas = data.reservas || [];
 
   // anos disponíveis nos filtros: do ano da reserva mais antiga até daqui a 2 anos
@@ -187,6 +249,9 @@ export function ComparacaoAnos({ data }) {
   const kB = useMemo(() => indicadoresPeriodo({ reservas, apartamentos, inicio: mesB.inicio, fim: mesB.fim, corte: corteB }), [reservas, apartamentos, mesB.inicio, mesB.fim, corteB]);
   const receitaA = useMemo(() => receitaPeriodo({ reservas, apartamentos, inicio: mesA.inicio, fim: mesA.fim }), [reservas, apartamentos, mesA.inicio, mesA.fim]);
   const receitaB = useMemo(() => receitaPeriodo({ reservas, apartamentos, inicio: mesB.inicio, fim: mesB.fim }), [reservas, apartamentos, mesB.inicio, mesB.fim]);
+  // reservas feitas (negociadas) em cada mês do ano de cada lado
+  const feitasA = useMemo(() => reservasFeitasPorMes({ reservas, apartamentos, ano: inicioA.getFullYear() }), [reservas, apartamentos, inicioA]);
+  const feitasB = useMemo(() => reservasFeitasPorMes({ reservas, apartamentos, ano: inicioB.getFullYear() }), [reservas, apartamentos, inicioB]);
 
   // reservas visíveis por apartamento, em cada período (mesma regra do
   // calendário: tudo menos canceladas e pedidos do site com prazo vencido)
@@ -230,6 +295,15 @@ export function ComparacaoAnos({ data }) {
   return (
     <div>
       <Card style={{ padding: 14, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        {residenciais.length > 1 && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 13, color: C.inkSoft, whiteSpace: 'nowrap' }}>Residencial</span>
+            <Select aria-label="Residencial" value={residencial} onChange={e => setResidencial(e.target.value)} style={{ width: 'auto', height: 34, padding: '0 8px', fontSize: 13, fontWeight: residencial === 'todos' ? 400 : 700 }}>
+              <option value="todos">Todos</option>
+              {residenciais.map(r => <option key={r.id} value={r.id}>{r.nome}</option>)}
+            </Select>
+          </div>
+        )}
         {/* mesma ordem da grade: comparação à esquerda, período à direita */}
         <SeletorMes rotulo="Comparação" valor={{ ano: inicioB.getFullYear(), mes: inicioB.getMonth() }} onChange={escolherComparacao} anos={anos} />
         <SeletorMes rotulo="Período" valor={{ ano: inicioA.getFullYear(), mes: inicioA.getMonth() }} onChange={escolherPeriodo} anos={anos} />
@@ -249,10 +323,10 @@ export function ComparacaoAnos({ data }) {
       </Card>
 
       <div style={{ fontSize: 13, color: C.inkSoft, margin: '0 2px 8px' }}>
-        Números do mês inteiro: <b style={{ color: C.ink }}>{MESES[inicioB.getMonth()].toLowerCase()} de {inicioB.getFullYear()}</b> vs <b style={{ color: C.ink }}>{MESES[inicioA.getMonth()].toLowerCase()} de {inicioA.getFullYear()}</b>
+        {residencial !== 'todos' && <><b style={{ color: C.ink }}>{residenciais.find(r => r.id === residencial)?.nome}</b> · </>}Números do mês inteiro: <b style={{ color: C.ink }}>{MESES[inicioB.getMonth()].toLowerCase()} de {inicioB.getFullYear()}</b> vs <b style={{ color: C.ink }}>{MESES[inicioA.getMonth()].toLowerCase()} de {inicioA.getFullYear()}</b>
       </div>
-      {/* cinco cards numa só linha no computador (no celular, um por linha — ver .pm-cmp-cards em App.jsx) */}
-      <div className="pm-cmp-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
+      {/* seis cards numa só linha no computador (no celular, um por linha — ver .pm-cmp-cards em App.jsx) */}
+      <div className="pm-cmp-cards" style={{ display: 'grid', gridTemplateColumns: 'repeat(6, minmax(0, 1fr))', gap: 12, marginBottom: 12 }}>
         <Indicador titulo="Ocupação no mês"
           esquerda={{ valor: pct(kB.ocupacao), rotulo: anoB }} direita={{ valor: pct(kA.ocupacao), rotulo: anoA }}
           delta={<Delta valor={(kA.ocupacao - kB.ocupacao) * 100} sufixo=" p.p." titulo="pontos percentuais: diferença entre as duas taxas de ocupação" />}
@@ -272,7 +346,14 @@ export function ComparacaoAnos({ data }) {
           esquerda={{ valor: kB.ritmo, rotulo: `até ${ddmm(corteB)}/${corteB.slice(0, 4)}` }} direita={{ valor: kA.ritmo, rotulo: `até ${ddmm(hojeISO)}/${hojeISO.slice(0, 4)}` }}
           delta={<Delta valor={kA.ritmo - kB.ritmo} />}
           nota={kB.semData > 0 ? `${kB.semData} sem data de criação ficam fora` : 'Já feitas até a data'} />
+        <Indicador titulo="Reservas feitas no mês"
+          esquerda={{ valor: feitasB.meses[inicioB.getMonth()], rotulo: anoB }} direita={{ valor: feitasA.meses[inicioA.getMonth()], rotulo: anoA }}
+          delta={<Delta valor={feitasA.meses[inicioA.getMonth()] - feitasB.meses[inicioB.getMonth()]} />}
+          nota="Negociadas no mês" />
       </div>
+
+      <GraficoFeitas anoA={inicioA.getFullYear()} anoB={inicioB.getFullYear()} feitasA={feitasA} feitasB={feitasB}
+        mesA={inicioA.getMonth()} mesB={inicioB.getMonth()} mesAtual={{ ano: hoje.getFullYear(), mes: hoje.getMonth() }} />
 
       <div className="pm-show-sm" style={{ fontSize: 12.5, color: C.inkSoft, textAlign: 'center', padding: '4px 8px' }}>
         No celular aparecem só os números do mês. A grade lado a lado fica no computador.
