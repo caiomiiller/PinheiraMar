@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Waves, MapPin, MessageCircle, CalendarDays, Heart, ChevronLeft, ChevronRight,
-  Home, Users, X, Share2 } from 'lucide-react';
+  Home, Users, X, Share2, AlertTriangle } from 'lucide-react';
 import { F, fotoTopo, heroVersoes, LOGO_RESIDENCIAL, SIMBOLO_RESIDENCIAL, C, R } from '../../lib/constants';
 import { whatsappUrl, msgGeral, msgCombinacao } from '../../lib/whatsapp';
 import { money, ymd, today, parseYMD, addDays, isAvailable, nights, pad } from '../../lib/helpers';
@@ -17,6 +17,10 @@ import { AvailabilityCalendar } from '../../components/AvailabilityCalendar';
 import { GroupLogo, Faixa, FAIXA_INDEX, BRAND } from '../../components/Brand';
 import { BookingModal } from '../../components/BookingModal';
 import { ConfirmationModal } from '../../components/ConfirmationModal';
+
+// Aviso âmbar quando o grupo não cabe num apartamento só (a pedido do Caio,
+// 2026-12-14: o cinzento passava despercebido). Contraste do texto ≥ 7:1.
+const ALERTA = { fundo: '#FFF6E5', borda: '#F2C46D', icone: '#D98A00', texto: '#7A4A00' };
 
 // Logo vertical de cada residencial, usada no cabeçalho de cada grupo de
 // apartamentos (substitui o ícone + nome em texto que havia antes).
@@ -651,7 +655,9 @@ function PublicSiteConteudo({ data, onReservar, lang, setLang, idiomasAtivos }) 
           })()}
           {valid && !fits && (
             needsCombo
-              ? <div style={{ fontSize: 16, color: GREY, fontWeight: 600, marginTop: 6 }}>{tr('ps_combinar_obrigatorio', hosp)}</div>
+              ? <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 8, padding: '7px 12px', borderRadius: R.campo, background: ALERTA.fundo, border: `1px solid ${ALERTA.borda}`, color: ALERTA.texto, fontSize: 15.5, fontWeight: 700, lineHeight: 1.35 }}>
+                  <AlertTriangle size={18} color={ALERTA.icone} style={{ flexShrink: 0 }} /> {tr('ps_combinar_obrigatorio', hosp)}
+                </div>
               : <div style={{ fontSize: 16, color: ACCENT, fontWeight: 600, marginTop: 5 }}>{tr('ps_combinar')}</div>
           )}
           {/* com datas: o TOTAL da estadia, já com as taxas obrigatórias — o
@@ -746,10 +752,10 @@ function PublicSiteConteudo({ data, onReservar, lang, setLang, idiomasAtivos }) 
         {/* não repete a sugestão de combinação na secção "outros apartamentos"
             (invert) — já apareceu na secção do filtro, para o mesmo imóvel */}
         {!invert && valid && needsCombo && combo && (
-          <div className="pm-pubsite-combo" style={{ border: `1px solid ${BORDER}`, borderRadius: R.modal, padding: '20px 24px', marginBottom: 28, display: 'flex', gap: 18, alignItems: 'flex-start' }}>
-            <Users size={18} color={GREY} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div className="pm-pubsite-combo" role="alert" style={{ background: ALERTA.fundo, border: `1px solid ${ALERTA.borda}`, borderLeft: `5px solid ${ALERTA.icone}`, borderRadius: R.modal, padding: '20px 24px', marginBottom: 28, display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+            <AlertTriangle size={24} color={ALERTA.icone} style={{ flexShrink: 0, marginTop: 1 }} />
             <div style={{ fontSize: 16, color: BLACK, lineHeight: 1.65 }}>
-              <b>{tr('ps_combo_titulo', hosp, r.nome)}</b>
+              <div style={{ fontSize: 17.5, fontWeight: 800, color: ALERTA.texto, marginBottom: 2 }}>{tr('ps_combo_titulo', hosp, r.nome)}</div>
               {combo.enough
                 ? <> {tr('ps_combo_sugestao')} <b>{combo.pick.map(a => `${a.nome} (${tr('pessoas', a.capacidade)})`).join(' + ')}</b> — {tr('ps_combo_capacidade', combo.cap)}{combo.pick.length > 2 ? ` ${tr('ps_combo_tres')}` : ''}</>
                 : <> {tr('ps_combo_sem')}</>}
