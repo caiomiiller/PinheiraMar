@@ -36,8 +36,14 @@ const RES = {
 // sempre sobre fundo branco, como na marca — também no modo escuro
 const Simbolo = ({ id, tam = 22, fundo = true }) => {
   if (!SIMBOLO_RESIDENCIAL[id]) return <i className="sv-dot" style={{ background: resInfo(id).c }} />;
-  const img = <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: tam }} />;
-  return fundo ? <span className="sv-simb-bg">{img}</span> : img;
+  if (!fundo) return <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: tam }} />;
+  // quadrado branco com margem à volta: o galo (muito rosa) colado à borda fazia o fundo parecer rosado
+  const caixa = tam + 8;
+  return (
+    <span className="sv-simb-bg" style={{ width: caixa, height: caixa }}>
+      <img src={SIMBOLO_RESIDENCIAL[id]} alt="" aria-hidden="true" className="sv-simb" style={{ height: Math.round(tam * 0.78) }} />
+    </span>
+  );
 };
 const resInfo = (id) => RES[id] || { n: id || 'Residencial', c: '#5b6b7a' };
 const nivelPiso = (p) => {
@@ -1745,7 +1751,7 @@ const CSS = `
 .sv-chip[aria-pressed=true]{background:var(--navy);color:var(--bg);border-color:var(--navy)}
 .sv-simb{width:auto;display:block;flex:none;object-fit:contain}
 .sv-grp>span:last-child{font-weight:800;color:var(--mut);margin-left:2px}
-.sv-simb-bg{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;padding:2px 4px;flex:none}
+.sv-simb-bg{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:8px;box-sizing:border-box;flex:none;box-shadow:0 0 0 1px rgba(0,0,0,.06)}
 .sv-chip-simb,.sv-chip-simb[aria-pressed=true]{background:#fff}
 .sv-chip-simb[aria-pressed=true]{border-color:var(--navy);box-shadow:0 0 0 2px var(--navy)}
 .sv-ed-abrir{margin:0 0 10px}
