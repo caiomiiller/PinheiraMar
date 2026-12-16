@@ -160,16 +160,21 @@ function useEquipeAtiva(ativo) {
   }, [ativo]);
   return pessoas;
 }
-// filtro por pessoa (gestão): Todas · Juliana · Tiago …
+// filtro da gestão: Tudo · Gerais (tarefas de todos) · uma bolinha com a inicial de cada pessoa
+// valor: '' = tudo, GERAIS = só as tarefas de todos, login = só as tarefas dessa pessoa
+const GERAIS = '*';
+const filtroTarefa = (valor) => (x) => !valor || (valor === GERAIS ? !x.para.length : x.para.includes(valor));
 function ChipsPessoas({ pessoas, valor, mudar, logins }) {
   if (!pessoas || !pessoas.length) return null;
   return (
-    <div className="sv-pchips" role="group" aria-label="Filtrar por pessoa">
-      <button className="sv-pchip" aria-pressed={!valor} onClick={() => mudar('')}>Todas</button>
+    <div className="sv-pchips" role="group" aria-label="Filtrar tarefas">
+      <button className="sv-pchip" aria-pressed={!valor} onClick={() => mudar('')}>Tudo</button>
+      <button className="sv-pchip" aria-pressed={valor === GERAIS} onClick={() => mudar(GERAIS)} title="Tarefas de todos">Gerais</button>
       {pessoas.map(p => (
-        <button key={p.login} className="sv-pchip" aria-pressed={valor === p.login} onClick={() => mudar(p.login)}
-          style={valor === p.login ? { background: corDe(p.login, logins), borderColor: corDe(p.login, logins), color: '#fff' } : undefined}>
-          <i style={{ background: corDe(p.login, logins) }}>{iniciais(p.nome)}</i>{p.nome}
+        <button key={p.login} className="sv-pchip sv-pchip-ini" aria-pressed={valor === p.login} onClick={() => mudar(p.login)}
+          title={p.nome} aria-label={'Tarefas de ' + p.nome}
+          style={valor === p.login ? { borderColor: corDe(p.login, logins), background: 'var(--bg)' } : undefined}>
+          <i style={{ background: corDe(p.login, logins) }}>{iniciais(p.nome)}</i>
         </button>
       ))}
     </div>
@@ -505,7 +510,7 @@ function App({ quem, aoSair }) {
               : tab === 'guia' ? <Guia ctx={ctx} />
                 : tab === 'tarefas' ? <TarefasDia ctx={ctx} />
                 : tab === 'planejar' && gestao ? <Planejar ctx={ctx} />
-                  : tab === 'equipe' && gestao ? <Equipe avisar={avisar} config={config} />
+                  : tab === 'equipe' && gestao ? <Equipe avisar={avisar} config={config} avisos={avisos} recarregar={recarregar} />
                   : <Hoje ctx={ctx} />}
       </main>
       <nav className="sv-tabs">
@@ -546,7 +551,9 @@ function TarefasDia({ ctx }) {
   const diaT = lerDia(config);
   const nomes = nomesDia(config);
   const login = gestao ? (pessoa || null) : (quem.login || '');
-  const todas = tarefasDo(diaT, login);
+  // equipe: as suas e as de todos; gestão: o que o filtro escolher
+  const ve = gestao ? filtroTarefa(pessoa) : (x) => vePara(x, login);
+  const todas = [...new Set(diaT.flatMap(g => g.itens.filter(ve).map(x => x.t)))];
   const feitas = todas.filter(t => tarefas[t]?.feito).length;
   if (editar && gestao) return <EditorDia ctx={ctx} fechar={() => setEditar(false)} pessoa={pessoa} setPessoa={setPessoa} equipe={equipe} />;
 
@@ -559,16 +566,17 @@ function TarefasDia({ ctx }) {
   const nomeDe = (l) => nomesT[l] || l;
   const minha = (x) => !gestao && x.para.includes(login);
   // avisos abertos com responsável: a pessoa vê os dela; a gestão vê todos (ou os da pessoa filtrada)
-  const avisosP = ctx.avisos.filter(v => !v.resolvido && v.responsavel && (login == null || v.responsavel === login));
+  const avisosP = pessoa === GERAIS && gestao ? [] : ctx.avisos.filter(v => !v.resolvido && v.responsavel && (login == null || v.responsavel === login));
 
   return (
     <>
       <div className="sv-head"><h2>Seu dia</h2><span className="sv-meta sv-ml">{feitas} de {todas.length} tarefas</span></div>
       {gestao && (
         <>
-          <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>{pessoa ? `Editar tarefas de ${nomeDe(pessoa)}` : 'Editar horários e tarefas'}</button>
+          <button className="sv-sm sv-ed-abrir" onClick={() => setEditar(true)}>{pessoa === GERAIS ? 'Editar tarefas gerais' : pessoa ? `Editar tarefas de ${nomeDe(pessoa)}` : 'Editar horários e tarefas'}</button>
           <ChipsPessoas pessoas={equipe} valor={pessoa} mudar={setPessoa} logins={logins} />
-          {pessoa && <p className="sv-meta">O que {nomeDe(pessoa)} vê: as tarefas dela/dele (com o nome) e as gerais.</p>}
+          {pessoa === GERAIS && <p className="sv-meta sv-filtro-info">Mostrando só as <b>tarefas gerais</b> (de todos).</p>}
+          {pessoa && pessoa !== GERAIS && <p className="sv-meta sv-filtro-info">Mostrando só as tarefas de <b>{nomeDe(pessoa)}</b>. No celular dela/dele aparecem também as gerais.</p>}
         </>
       )}
       <div className="sv-bar"><i style={{ width: `${todas.length ? (feitas / todas.length) * 100 : 0}%` }} /></div>
@@ -583,7 +591,7 @@ function TarefasDia({ ctx }) {
             <li key={v.id}><button aria-pressed={false} onClick={() => resolverAviso(v.id).then(() => { ctx.recarregar({ avisos: true }); ctx.avisar('Aviso resolvido. Obrigado!'); }).catch(() => ctx.avisar('Não foi possível salvar'))}>
               <span className="sv-ck" />
               <span><b>{v.onde}</b> · {v.oque}
-                {gestao && <span className="sv-donos"><span style={{ background: corDe(v.responsavel, logins.length ? logins : [v.responsavel]) }}>{v.responsavel_nome || v.responsavel}</span></span>}
+                {gestao && <span className="sv-avs sv-avs-in" title={v.responsavel_nome || v.responsavel}><i style={{ background: corDe(v.responsavel, logins.length ? logins : [v.responsavel]) }}>{iniciais(v.responsavel_nome || v.responsavel)}</i></span>}
                 <span className="sv-d">Toque quando estiver resolvido</span>
               </span>
             </button></li>
@@ -596,7 +604,7 @@ function TarefasDia({ ctx }) {
       )}
       {mostrar.map(g => {
         // as minhas primeiro, depois as gerais
-        const itens = g.itens.filter(x => vePara(x, login) && !vistos.has(x.t) && vistos.add(x.t))
+        const itens = g.itens.filter(x => ve(x) && !vistos.has(x.t) && vistos.add(x.t))
           .sort((a, b) => minha(b) - minha(a));
         const ehAgora = g === atual;
         return (
@@ -615,7 +623,7 @@ function TarefasDia({ ctx }) {
                     <span className="sv-ck" />
                     <span>{x.t}
                       {minha(x) && <span className="sv-sua">Sua</span>}
-                      {gestao && x.para.length > 0 && <span className="sv-donos">{x.para.map(l => <span key={l} style={{ background: corDe(l, logins) }}>{nomeDe(l)}</span>)}</span>}
+                      {gestao && x.para.length > 0 && <span className="sv-avs sv-avs-in" title={x.para.map(nomeDe).join(', ')}>{x.para.map(l => <i key={l} style={{ background: corDe(l, logins) }} aria-label={nomeDe(l)}>{iniciais(nomeDe(l))}</i>)}</span>}
                       {r?.feito && r.por && <span className="sv-d">Feito por {r.por}</span>}
                     </span>
                   </button></li>
@@ -642,7 +650,8 @@ function EditorDia({ ctx, fechar, pessoa, setPessoa, equipe }) {
   const ativos = new Set((pessoas || []).map(p => p.login));
   const logins = Object.keys(nomes);
   // com uma pessoa escolhida, o editor mostra só as tarefas dela e as novas já vão para ela
-  const visivel = (x) => !pessoa || x.para.includes(pessoa);
+  const visivel = filtroTarefa(pessoa);
+  const paraNova = () => (pessoa && pessoa !== GERAIS ? [pessoa] : []);
   const mover = (i, j, d) => mudaI(i, l => {
     const idx = l.map((x, k) => (visivel(x) ? k : -1)).filter(k => k >= 0);
     const pos = idx.indexOf(j), alvo = idx[pos + d];
@@ -684,7 +693,8 @@ function EditorDia({ ctx, fechar, pessoa, setPessoa, equipe }) {
       <div className="sv-head"><h2>Editar Seu dia</h2><button className="sv-sm sv-ml" onClick={fechar}>Cancelar</button></div>
       <p className="sv-meta">Cada horário tem uma frase curta (aparece no cartão "Agora" e na TV) e as tarefas desse horário, fora dos apartamentos. O ícone <IcPessoa /> de cada tarefa escolhe para quem é (sem ninguém = todos). Ao salvar, muda na hora no celular de todos.</p>
       <ChipsPessoas pessoas={pessoas} valor={pessoa} mudar={(v) => { setPessoa(v); setAberto(''); }} logins={logins} />
-      {pessoa && <p className="sv-meta sv-filtro-info">Mostrando só as tarefas de <b>{nomes[pessoa] || pessoa}</b>. As novas tarefas já vão para esta pessoa.</p>}
+      {pessoa === GERAIS && <p className="sv-meta sv-filtro-info">Mostrando só as <b>tarefas gerais</b> (de todos). As novas tarefas também são de todos.</p>}
+      {pessoa && pessoa !== GERAIS && <p className="sv-meta sv-filtro-info">Mostrando só as tarefas de <b>{nomes[pessoa] || pessoa}</b>. As novas tarefas já vão para esta pessoa.</p>}
       {grupos.map((g, i) => (
         <div key={i} className="sv-card sv-ed-grupo">
           <div className="sv-ed-acoes">
@@ -697,7 +707,7 @@ function EditorDia({ ctx, fechar, pessoa, setPessoa, equipe }) {
           <span className="sv-l0">Tarefas deste horário</span>
           {(() => {
             const vis = g.itens.map((x, j) => [x, j]).filter(([x]) => visivel(x));
-            if (!vis.length) return <p className="sv-meta">{pessoa ? 'Nenhuma tarefa desta pessoa neste horário.' : 'Sem tarefas neste horário.'}</p>;
+            if (!vis.length) return <p className="sv-meta">{pessoa === GERAIS ? 'Nenhuma tarefa geral neste horário.' : pessoa ? 'Nenhuma tarefa desta pessoa neste horário.' : 'Sem tarefas neste horário.'}</p>;
             return vis.map(([x, j], pos) => {
               const k = `${i}-${j}`;
               const semDono = x.para.length > 0 && pessoas !== null && x.para.every(l => !ativos.has(l));
@@ -734,10 +744,10 @@ function EditorDia({ ctx, fechar, pessoa, setPessoa, equipe }) {
               );
             });
           })()}
-          <button className="sv-sm sv-ed-mais" onClick={() => mudaI(i, l => [...l, { t: '', para: pessoa ? [pessoa] : [] }])} disabled={g.itens.length >= 25}>{pessoa ? `+ Tarefa para ${nomes[pessoa] || pessoa}` : '+ Tarefa'}</button>
+          <button className="sv-sm sv-ed-mais" onClick={() => mudaI(i, l => [...l, { t: '', para: paraNova() }])} disabled={g.itens.length >= 25}>{pessoa && pessoa !== GERAIS ? `+ Tarefa para ${nomes[pessoa] || pessoa}` : '+ Tarefa'}</button>
         </div>
       ))}
-      <button className="sv-sm" onClick={() => setGrupos(l => { const u = l[l.length - 1]; return [...l, { inicio: u ? u.fim : '08:00', fim: u ? '18:00' : '10:00', texto: '', itens: [{ t: '', para: pessoa ? [pessoa] : [] }] }]; })} disabled={grupos.length >= 12}>+ Adicionar horário</button>
+      <button className="sv-sm" onClick={() => setGrupos(l => { const u = l[l.length - 1]; return [...l, { inicio: u ? u.fim : '08:00', fim: u ? '18:00' : '10:00', texto: '', itens: [{ t: '', para: paraNova() }] }]; })} disabled={grupos.length >= 12}>+ Adicionar horário</button>
       <p className="sv-meta">Se mudar o texto de uma tarefa já marcada hoje, ela volta a aparecer como não feita. Uma tarefa para várias pessoas conta como feita quando qualquer uma delas marca.</p>
       <div className="sv-ed-salvar">
         <button className="sv-big" onClick={salvar} disabled={ocupado}>{ocupado ? 'Salvando…' : 'Salvar'}</button>
@@ -1267,11 +1277,30 @@ const ERROS_EQUIPE = {
   senha_recusada: 'O Supabase recusou este PIN. Tente outros 6 números.',
   sem_service_role: 'Falta a chave de serviço do Supabase na Vercel (SUPABASE_SERVICE_ROLE_KEY).',
   nao_autorizado: 'Entre com o login do painel para gerir a equipe.',
+  nao_encontrado: 'Esta pessoa já não existe. Atualize a página.',
   configuracao_pendente: 'Falta configurar o Supabase.',
 };
 const erroEquipe = (r) => ERROS_EQUIPE[r?.erro] || 'Sem conexão. Tente de novo.';
 
-function Equipe({ avisar, config }) {
+// tira um login das tarefas do Seu dia (as que eram só dele/dela passam para todos)
+// e, se vier `nome`, só atualiza o nome mostrado. Devolve true se mudou alguma coisa.
+async function ajustarTarefasDe(config, login, nome) {
+  const t = config.tarefas || {};
+  const g = t.grupos;
+  if (nome != null) {
+    if (!t.pessoas || !(login in t.pessoas)) return false;
+    await gravarConfig('tarefas', { ...t, pessoas: { ...t.pessoas, [login]: nome } });
+    return true;
+  }
+  const tem = Array.isArray(g) && g.some(x => (x.itens || []).some(y => Array.isArray(y?.para) && y.para.includes(login)));
+  if (!tem) return false;
+  const grupos = g.map(x => ({ ...x, itens: (x.itens || []).map(y => { if (!Array.isArray(y?.para)) return y; const para = y.para.filter(l => l !== login); return para.length ? { ...y, para } : y.t; }) }));
+  const pessoas = { ...(t.pessoas || {}) }; delete pessoas[login];
+  await gravarConfig('tarefas', { ...t, grupos, pessoas });
+  return true;
+}
+
+function Equipe({ avisar, config, avisos, recarregar }) {
   const [pessoas, setPessoas] = useState(null);
   const [erro, setErro] = useState('');
   const [nome, setNome] = useState('');
@@ -1279,6 +1308,9 @@ function Equipe({ avisar, config }) {
   const [criada, setCriada] = useState(null);
   const [trocar, setTrocar] = useState(null);   // userId
   const [novoPin, setNovoPin] = useState('');
+  const [renomear, setRenomear] = useState(null);   // userId
+  const [novoNome, setNovoNome] = useState('');
+  const [apagar, setApagar] = useState(null);       // userId à espera da confirmação
   const [ocupado, setOcupado] = useState(false);
 
   const chamar = useCallback(async (corpo, ok) => {
@@ -1297,7 +1329,7 @@ function Equipe({ avisar, config }) {
   return (
     <>
       <h2>Equipe</h2>
-      <p className="sv-meta">Quem entra no app com nome e PIN. Desativar corta o acesso na hora e guarda o histórico; dá para ativar de novo quando a pessoa voltar.</p>
+      <p className="sv-meta">Quem entra no app com nome e PIN. Desativar corta o acesso na hora e dá para ativar de novo quando a pessoa voltar. Excluir apaga o acesso de vez (o histórico das limpezas fica). Corrigir o nome não muda o nome de acesso.</p>
       {erro && <p className="sv-alerta" role="alert">{erro}</p>}
       {pessoas === null && !erro && <p className="sv-meta">Carregando…</p>}
       {(pessoas || []).map(p => (
@@ -1308,13 +1340,9 @@ function Equipe({ avisar, config }) {
               onClick={() => chamar({ acao: 'ativo', userId: p.userId, ativo: !p.ativo }, async () => {
                 if (!p.ativo) { avisar(`Acesso de ${p.nome} ativado`); return; }
                 // as tarefas que eram só desta pessoa passam a ser de todos
-                const g = config.tarefas?.grupos;
-                const tem = Array.isArray(g) && g.some(x => (x.itens || []).some(y => Array.isArray(y?.para) && y.para.includes(p.login)));
-                if (tem) {
-                  const grupos = g.map(x => ({ ...x, itens: (x.itens || []).map(y => { if (!Array.isArray(y?.para)) return y; const para = y.para.filter(l => l !== p.login); return para.length ? { ...y, para } : y.t; }) }));
-                  try { await gravarConfig('tarefas', { ...config.tarefas, grupos }); } catch { /* fica para a gestão rever no editor */ }
-                  avisar(`Acesso de ${p.nome} desativado. As tarefas que eram só desta pessoa passaram para todos.`);
-                } else avisar(`Acesso de ${p.nome} desativado`);
+                let mudou = false;
+                try { mudou = await ajustarTarefasDe(config, p.login); } catch { /* fica para a gestão rever no editor */ }
+                avisar(mudou ? `Acesso de ${p.nome} desativado. As tarefas que eram só desta pessoa passaram para todos.` : `Acesso de ${p.nome} desativado`);
               })}>
               {p.ativo ? 'Ativa' : 'Desativada'}
             </button>
@@ -1325,7 +1353,47 @@ function Equipe({ avisar, config }) {
               <button className="sv-sm" disabled={ocupado} onClick={() => chamar({ acao: 'pin', userId: p.userId, pin: novoPin }, () => { avisar('PIN trocado'); setTrocar(null); setNovoPin(''); })}>Salvar</button>
               <button className="sv-sm" onClick={() => { setTrocar(null); setNovoPin(''); }}>Cancelar</button>
             </div>
-          ) : <button className="sv-sm" onClick={() => { setTrocar(p.userId); setNovoPin(''); }}>Trocar PIN</button>}
+          ) : renomear === p.userId ? (
+            <div className="sv-pinlinha">
+              <input type="text" maxLength={40} value={novoNome} onChange={e => setNovoNome(e.target.value)} placeholder="Nome" aria-label={'Novo nome de ' + p.nome} autoFocus />
+              <button className="sv-sm" disabled={ocupado || !novoNome.trim() || novoNome.trim() === p.nome} onClick={() => {
+                const nome = novoNome.trim().replace(/\s+/g, ' ');
+                chamar({ acao: 'nome', userId: p.userId, nome }, async () => {
+                  setRenomear(null); setNovoNome('');
+                  // o nome também aparece nas tarefas e nos avisos passados a esta pessoa
+                  try { await ajustarTarefasDe(config, p.login, nome); } catch { /* ignora */ }
+                  const deles = (avisos || []).filter(v => !v.resolvido && v.responsavel === p.login);
+                  await Promise.all(deles.map(v => atribuirAviso(v.id, p.login, nome).catch(() => {})));
+                  if (deles.length) recarregar({ avisos: true });
+                  avisar(`Nome corrigido para ${nome}`);
+                });
+              }}>Salvar</button>
+              <button className="sv-sm" onClick={() => { setRenomear(null); setNovoNome(''); }}>Cancelar</button>
+            </div>
+          ) : apagar === p.userId ? (
+            <div className="sv-apagar">
+              <span>Excluir o acesso de {p.nome} de vez? A pessoa deixa de entrar no app e some desta lista. O histórico das limpezas fica. Não dá para desfazer.</span>
+              <div className="sv-ed-acoes">
+                <button className="sv-sm sv-rm-forte" disabled={ocupado} onClick={() => chamar({ acao: 'excluir', userId: p.userId }, async () => {
+                  setApagar(null);
+                  // tarefas e avisos que eram desta pessoa passam para todos / ninguém
+                  let mudou = false;
+                  try { mudou = await ajustarTarefasDe(config, p.login); } catch { /* ignora */ }
+                  const deles = (avisos || []).filter(v => !v.resolvido && v.responsavel === p.login);
+                  await Promise.all(deles.map(v => atribuirAviso(v.id, null).catch(() => {})));
+                  if (deles.length) recarregar({ avisos: true });
+                  avisar(`Acesso de ${p.nome} excluído.` + (mudou || deles.length ? ' As tarefas e avisos dela/dele voltaram para todos.' : ''));
+                })}>Sim, excluir</button>
+                <button className="sv-sm" onClick={() => setApagar(null)}>Não</button>
+              </div>
+            </div>
+          ) : (
+            <div className="sv-ed-acoes sv-pessoa-acoes">
+              <button className="sv-sm" onClick={() => { setTrocar(p.userId); setNovoPin(''); setRenomear(null); setApagar(null); }}>Trocar PIN</button>
+              <button className="sv-sm" onClick={() => { setRenomear(p.userId); setNovoNome(p.nome); setTrocar(null); setApagar(null); }}>Corrigir nome</button>
+              <button className="sv-link sv-excluir sv-ml" onClick={() => { setApagar(p.userId); setTrocar(null); setRenomear(null); }}>Excluir acesso</button>
+            </div>
+          )}
         </div>
       ))}
 
@@ -1418,7 +1486,7 @@ function PainelTV({ ctx, erroRede }) {
           <div className={'tv-recado' + (erroRede ? ' tv-erro' : '')}>
             {erroRede ? 'Sem conexão com os dados — pode estar desatualizado.' : <>
               {f && <span className="tv-agora"><b>Agora ({hh(f.inicio)}–{hh(f.fim)}):</b> {fraseDe(f)}</span>}
-              {recado && <span><b>Recado:</b> {recado}</span>}
+              {recado && <span><b>Recado da gestão:</b> {recado}</span>}
             </>}
           </div>
         );
@@ -1706,7 +1774,11 @@ const CSS = `
 .sv-para-op{display:flex;flex-wrap:wrap;gap:6px}
 .sv-pchips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .sv-pchip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:4px 12px 4px 6px;border:2px solid var(--line);border-radius:999px;background:var(--bg);color:var(--ink);font-weight:800;font-size:14px}
-.sv-pchip:first-child:not(:has(i)){padding-left:12px}
+.sv-pchip:first-child:not(:has(i)),.sv-pchip:not(:has(i)){padding-left:12px}
+.sv-pchip-ini{padding:4px;min-width:44px;justify-content:center}.sv-pchip-ini i{width:32px;height:32px;font-size:15px}
+.sv-pchip-ini[aria-pressed=true]{border-width:3px;box-shadow:0 0 0 2px var(--bg) inset}
+.sv-avs-in{display:inline-flex;vertical-align:middle;margin-left:8px}.sv-avs-in i{width:24px;height:24px}
+.sv-pessoa-acoes{margin-top:8px;align-items:center}
 .sv-pchip[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:var(--bg)}.sv-pchip[aria-pressed=true] i{border-color:transparent}
 .sv-resp{display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:14px}
 .sv-resp i,.sv-passar-op i{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font-style:normal;font-weight:800;font-size:12px}
@@ -1859,7 +1931,10 @@ const CSS = `
 .tv-st{font-weight:800;font-size:1.05em}
 .tv-bar{height:.45vw;min-height:5px;border-radius:99px;background:#2a3846;overflow:hidden}.tv-bar i{display:block;height:100%}
 .tv-info{color:var(--tmut);font-size:.82em;margin-top:auto}
-.tv-recado{display:flex;flex-wrap:wrap;gap:.4vw 2vw}.tv-agora b{color:#7fd6d6}
+.tv-recado{display:flex;flex-wrap:wrap;gap:.5vw 2.4vw;align-items:center}
+.tv-recado:not(.tv-erro){background:#c62828;color:#fff;font-size:1.35em;font-weight:600;border-top:3px solid #ff8a80;border-bottom:3px solid #ff8a80}
+.tv-recado:not(.tv-erro) b{display:inline-block;background:#fff;color:#c62828;padding:.1em .55em;border-radius:.4em;margin-right:.4em;font-weight:800}
+.tv-recado.tv-erro{background:#8a4b00}
 .tv-rodape{position:fixed;right:1vw;bottom:1vw;display:flex;gap:.6vw;opacity:0;pointer-events:none;transition:opacity .3s}.tv-rodape.tv-ver{opacity:1;pointer-events:auto}
 .tv-rodape button,.tv-rodape a{background:#223041;color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;text-decoration:none}
 .tv-amanha .tv-vazio{font-size:1em}

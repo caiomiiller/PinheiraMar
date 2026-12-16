@@ -1,6 +1,6 @@
 // POST /api/admin/equipe — gestão da equipe do app ?servicos, feita pela
 // própria gestão (sem precisar abrir o Supabase): listar, adicionar pessoa,
-// trocar PIN, ativar/desativar.
+// trocar PIN, corrigir o nome, ativar/desativar e excluir.
 //
 // Só quem está autenticado como admin pode chamar (server/auth.js — o mesmo
 // login do painel). Precisa da SUPABASE_SERVICE_ROLE_KEY na Vercel (já usada
@@ -17,6 +17,8 @@
 //        { acao: 'criar', nome, pin }
 //        { acao: 'ativo', userId, ativo }
 //        { acao: 'pin', userId, pin }
+//        { acao: 'nome', userId, nome }   (o nome de acesso não muda)
+//        { acao: 'excluir', userId }      (apaga a conta; a linha em `equipe` sai em cascata)
 import { verificarAdmin } from '../../server/auth.js';
 import { clienteServidor, configServidor } from '../../server/estado.js';
 import { responder, corpoJSON } from '../../server/http.js';
@@ -89,6 +91,30 @@ export default async function handler(req, res) {
       const { error } = await sb.auth.admin.updateUserById(corpo.userId, { password: String(corpo.pin) });
       if (error && /password/i.test(error.message || '')) return responder(res, 400, { ok: false, erro: 'senha_recusada' });
       if (error) throw error;
+      return responder(res, 200, { ok: true, pessoas: await listar(sb) });
+    }
+
+    if (corpo.acao === 'nome') {
+      if (!uuidOk(corpo.userId)) return responder(res, 400, { ok: false, erro: 'pedido_invalido' });
+      const nome = String(corpo.nome || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!nome) return responder(res, 400, { ok: false, erro: 'nome_invalido' });
+      const { data, error } = await sb.from('equipe').update({ nome }).eq('user_id', corpo.userId).select('user_id');
+      if (error) throw error;
+      if (!data?.length) return responder(res, 404, { ok: false, erro: 'nao_encontrado' });
+      return responder(res, 200, { ok: true, pessoas: await listar(sb) });
+    }
+
+    if (corpo.acao === 'excluir') {
+      if (!uuidOk(corpo.userId)) return responder(res, 400, { ok: false, erro: 'pedido_invalido' });
+      // só contas da equipe: nunca apagar um admin por aqui
+      const { data: eq } = await sb.from('equipe').select('user_id').eq('user_id', corpo.userId).maybeSingle();
+      if (!eq) return responder(res, 404, { ok: false, erro: 'nao_encontrado' });
+      const { data: u } = await sb.auth.admin.getUserById(corpo.userId);
+      if (!String(u?.user?.email || '').endsWith('@' + DOMINIO)) return responder(res, 400, { ok: false, erro: 'pedido_invalido' });
+      const { error } = await sb.auth.admin.deleteUser(corpo.userId);
+      if (error) throw error;
+      // a cascata já apaga a linha; garante caso a FK não exista
+      await sb.from('equipe').delete().eq('user_id', corpo.userId);
       return responder(res, 200, { ok: true, pessoas: await listar(sb) });
     }
 

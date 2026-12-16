@@ -330,7 +330,7 @@ export async function apagarFotosAntigas(hoje) {
   return apagadas;
 }
 
-/* ───────────── equipe (gestão: adicionar, trocar PIN, ativar/desativar) ───────────── */
+/* ───────────── equipe (gestão: adicionar, trocar PIN, corrigir nome, ativar/desativar, excluir) ───────────── */
 // Pelo servidor (/api/admin/equipe), porque criar contas e trocar senhas no
 // Supabase Auth exige a chave de serviço, que nunca vem para o navegador.
 const demoEquipe = [
@@ -356,6 +356,12 @@ export async function equipeAPI(corpo) {
       return { ok: true, login, pessoas: demoEquipe.map(p => ({ ...p })) };
     }
     if (corpo.acao === 'ativo') { const p = demoEquipe.find(x => x.userId === corpo.userId); if (p) p.ativo = !!corpo.ativo; }
+    if (corpo.acao === 'nome') {
+      const nome = String(corpo.nome || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+      if (!nome) return { ok: false, erro: 'nome_invalido' };
+      const p = demoEquipe.find(x => x.userId === corpo.userId); if (p) p.nome = nome;
+    }
+    if (corpo.acao === 'excluir') { const i = demoEquipe.findIndex(x => x.userId === corpo.userId); if (i >= 0) demoEquipe.splice(i, 1); }
     if (corpo.acao === 'pin' && !/^\d{6}$/.test(String(corpo.pin || ''))) return { ok: false, erro: 'pin_invalido' };
     return { ok: true, pessoas: demoEquipe.map(p => ({ ...p })) };
   }
