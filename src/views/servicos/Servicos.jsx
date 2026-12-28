@@ -817,7 +817,6 @@ function Hoje({ ctx }) {
   const recado = config.recado && config.recado.dia === ctx.dia ? config.recado.texto : '';
   const residenciais = [...new Set(aptos.map(a => a.residencial))];
 
-  let grupo = '';
   return (
     <>
       {recado && <div className="sv-card sv-recado"><b>Recado da gestão</b>{recado}</div>}
@@ -835,7 +834,7 @@ function Hoje({ ctx }) {
             <p className="sv-meta">Toque em <b>Saiu</b> quando o hóspede sair (ou marque o check-out no painel).</p>
             {esp.map(a => (
               <div className="sv-linha" key={a.id}>
-                <span><b>{a.nome}</b> <span className="sv-meta">{resInfo(a.residencial).n}</span>{a.x.checkin && <> <span className="sv-ci">Check-in 14h</span></>}</span>
+                <span><b>{a.nome}</b> <span className="sv-meta">{resInfo(a.residencial).n}</span>{a.x.checkin && <> <span className="sv-tag sv-tag-pr">Prioridade</span></>}</span>
                 <button className="sv-tg sv-ok" onClick={() => salvar(a.id, { status: 'liberado', liberado_em: new Date().toISOString() }, 'Liberado para a equipe')}>Saiu</button>
               </div>
             ))}
@@ -854,27 +853,59 @@ function Hoje({ ctx }) {
         <div className="sv-card"><b>Nada marcado para hoje.</b>
           <p className="sv-meta">{gestao ? 'As saídas das reservas aparecem sozinhas. Use Planejar para marcar vistorias.' : 'Quando houver saídas ou vistorias, elas aparecem aqui. Enquanto isso, siga o Seu dia.'}</p></div>
       )}
-      {visiveis.map(a => {
-        const k = a.residencial + '|' + a.piso;
-        const cab = k !== grupo ? (grupo = k, <div className="sv-grp"><Simbolo id={a.residencial} tam={22} /><span>{resInfo(a.residencial).n} · {a.piso}</span></div>) : null;
-        return <React.Fragment key={a.id}>{cab}<LinhaApto a={a} abrir={abrir} P={ctx.P} /></React.Fragment>;
+      {/* um quadro por etapa, na ordem do trabalho; dentro, prioridade (entrada hoje) e andar mais alto primeiro */}
+      {SECOES_HOJE.filter(([k]) => !(gestao && k === 'sujo')).map(([k, sts, titulo, dica]) => {
+        const l = visiveis.filter(a => sts.includes(a.x.status))
+          .sort((a, b) => (k === 'pronto' ? 0 : (b.x.checkin ? 1 : 0) - (a.x.checkin ? 1 : 0)) || ordem(a, b));
+        if (!l.length) return null;
+        return (
+          <section key={k} className={'sv-sec' + (k === 'pronto' ? ' sv-sec-ok' : '')}>
+            <h3 className="sv-sec-h"><i style={{ background: ST[k].c }} />{titulo}<span className="sv-sec-n">{l.length}</span></h3>
+            {dica && <p className="sv-sec-dica">{dica}</p>}
+            <div className="sv-sec-l">{(() => {
+              // prioridade só aparece quando a lista mistura os dois casos: aí divide em "Primeiro" e "Depois"
+              const pr = l.filter(a => a.x.checkin && k !== 'pronto').length;
+              const misto = pr > 0 && pr < l.length;
+              const linha = (a) => <LinhaApto key={a.id} a={a} abrir={abrir} P={ctx.P} simbolo={filtro === 'todos'} />;
+              if (!misto) return l.map(linha);
+              return <>
+                <div className="sv-sub">Primeiro · hóspede chega hoje</div>{l.slice(0, pr).map(linha)}
+                <div className="sv-sub">Depois</div>{l.slice(pr).map(linha)}
+              </>;
+            })()}</div>
+          </section>
+        );
       })}
-      {visiveis.length > 0 && <p className="sv-meta">Comece sempre pelo andar mais alto.</p>}
     </>
   );
 }
 
-function LinhaApto({ a, abrir, P: PP }) {
+// etapas da tela Hoje: [cor, status, título, dica]
+const SECOES_HOJE = [
+  ['limpando', ['limpando', 'ajustar'], 'Fazendo agora', ''],
+  ['liberado', ['liberado', 'vistoria'], 'Pode começar', 'Comece pelos de cima da lista.'],
+  ['sujo', ['sujo'], 'Esperando o hóspede sair', ''],
+  ['fotos', ['fotos'], 'Esperando aprovação', ''],
+  ['pronto', ['pronto'], 'Prontos', ''],
+];
+
+function LinhaApto({ a, abrir, P: PP, simbolo = true }) {
   const x = a.x, P = passosDe(x, PP), feitos = x.passos.filter(Boolean).length;
-  const info = x.status === 'limpando' ? `${x.tipo === 'vistoria' ? 'Vistoria' : 'Passo'} ${feitos} de ${P.length}`
-    : x.status === 'liberado' ? (x.liberado_em ? `Saiu às ${hm(x.liberado_em)}` : 'Check-out feito')
-      : x.status === 'pronto' && x.fim ? `Pronto às ${hm(x.fim)}`
-        : x.status === 'vistoria' ? 'Só vistoria' : '';
+  const fazendo = x.status === 'limpando' || x.status === 'ajustar';
   return (
-    <button className="sv-apt" onClick={() => abrir(a.id)}>
-      <span className="sv-n">{a.nome}</span>
-      <span className="sv-i">{info}{x.resp && <><br />{x.resp}</>}{x.checkin && <><br /><span className="sv-ci">Check-in 14h</span></>}</span>
-      <span className="sv-pill" style={{ background: ST[x.status].c }}>{stTexto(x)}</span>
+    <button className="sv-row" onClick={() => abrir(a.id)}>
+      {simbolo && <Simbolo id={a.residencial} tam={20} />}
+      <span className="sv-row-t">
+        <b>{a.nome}</b>
+        <span className="sv-row-s">
+          {a.piso}
+          {fazendo && ` · ${x.resp || ''} · ${feitos} de ${P.length}`}
+          {x.status === 'pronto' && x.fim && ` · pronto às ${hm(x.fim)}`}
+        </span>
+      </span>
+      {(x.status === 'vistoria' || (fazendo && x.tipo === 'vistoria')) && <span className="sv-tag sv-tag-vi">Só vistoria</span>}
+      {x.status === 'ajustar' && <span className="sv-tag sv-tag-aj">Ajustar</span>}
+      {x.status === 'pronto' ? <span className="sv-row-ok">✓</span> : <span className="sv-row-seta" aria-hidden="true">›</span>}
     </button>
   );
 }
@@ -1803,6 +1834,24 @@ const CSS = `
 .sv-head-card{margin-bottom:6px}.sv-head-card h3{margin:0}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
+.sv-sec{margin:14px 0 4px}
+.sv-sec-h{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:18px}
+.sv-sec-h i{width:14px;height:14px;border-radius:50%;flex:none}
+.sv-sec-n{margin-left:auto;font-size:15px;font-weight:800;color:var(--mut)}
+.sv-sec-dica{margin:-2px 0 8px;font-size:14px;color:var(--mut)}
+.sv-sec-l{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--bg)}
+.sv-row{width:100%;display:flex;align-items:center;gap:12px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);padding:12px 14px;min-height:64px;text-align:left}
+.sv-row:last-child{border-bottom:0}
+.sv-row-t{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.sv-row-t b{font-size:19px;font-weight:800}
+.sv-row-s{font-size:14px;color:var(--mut)}
+.sv-row-seta{font-size:28px;line-height:1;color:var(--mut);flex:none}
+.sv-row-ok{font-size:22px;font-weight:800;color:var(--ok);flex:none}
+.sv-tag{flex:none;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:800;color:#fff;white-space:nowrap}
+.sv-tag-pr{background:#d1301b}.sv-tag-vi{background:#7a4fd0}.sv-tag-aj{background:#b4531a}
+.sv-sub{padding:8px 14px 6px;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);background:var(--card);border-bottom:1px solid var(--line)}
+.sv-sub:first-child{color:#d1301b}
+.sv-sec-ok .sv-row{opacity:.6;min-height:52px}
 .sv-apt{width:100%;display:flex;align-items:center;gap:12px;border:1px solid var(--line);background:var(--bg);border-radius:14px;padding:12px;margin-bottom:8px;text-align:left;min-height:64px}
 .sv-n{font-size:18px;font-weight:800;width:92px;flex:none}
 .sv-i{flex:1;font-size:13px;color:var(--mut);line-height:1.3}
