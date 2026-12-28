@@ -3,8 +3,8 @@
 // Feito para celular e para pessoas com dificuldade de memorizar sequências:
 // botões grandes, frases curtas, uma coisa de cada vez. A equipe vê os
 // apartamentos do dia, segue a ordem de limpeza (ou de vistoria), confere o
-// kit, tira as 4 fotos e envia para aprovação. A gestão libera quando o
-// hóspede sai, aprova as fotos e planeia o dia.
+// kit, tira as fotos (opcionais) e envia para aprovação. A gestão libera quando o
+// hóspede sai, aprova e planeia o dia.
 //
 // O que vem das reservas (sem dados pessoais, ver dadosServicos.js): saída
 // hoje, check-in hoje e "check-out realizado" — quando a recepção marca o
@@ -75,7 +75,7 @@ const PASSOS = [
   ['Banheiro', 'Encher o balde na pia. Vaso, pia e espelho, box, depois toalhas e reposição.', '#d1301b', 'Pano vermelho. Ralo sem cabelo.'],
   ['Cozinha', 'Pia, torneira, fogão, bancada, geladeira e mesa.', '#1f8a4c', 'Pano verde. Louças guardadas.'],
   ['Chão por último', 'Varrer ou aspirar. Passar pano do fundo para a porta.', '#c99400', 'Pano amarelo. O chão é sempre o último.'],
-  ['Conferir e fechar', 'Ver cama, toalhas, cheiro e organização. Tirar as 4 fotos.', '#16324f', 'Só feche depois das fotos.'],
+  ['Conferir e fechar', 'Ver cama, toalhas, cheiro e organização. Se puder, tire as fotos.', '#16324f', 'Só feche depois de conferir tudo.'],
 ];
 const PASSOS_V = [
   ['Entrar e arejar', 'Abrir janelas. Sentir o cheiro. Ver se há mofo ou umidade.', '#5b6b7a', 'Mofo ou umidade? Avise a gestão.'],
@@ -84,7 +84,7 @@ const PASSOS_V = [
   ['Banheiro', 'Vaso, pia e box limpos. Dar descarga e abrir torneiras. Papel e sabonete repostos.', '#d1301b', ''],
   ['Cozinha', 'Geladeira vazia e limpa. Pia seca. Louças guardadas.', '#1f8a4c', ''],
   ['Funcionamento', 'Luzes, ar-condicionado, TV e controles. Chuveiro esquenta.', '#c99400', 'Algo não funciona? Use o botão "Algo quebrou".'],
-  ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Tirar as 4 fotos.', '#16324f', ''],
+  ['Chão e conferência', 'Chão sem poeira. Tudo no lugar. Se puder, tire as fotos.', '#16324f', ''],
 ];
 // Passo a passo da limpeza e da vistoria: a gestão edita no Guia (guardado em
 // limpeza_config 'passos' e 'vistoria'); sem edição, valem os de cima.
@@ -100,7 +100,7 @@ const ajustar = (arr, n) => Array.from({ length: n }, (_, i) => (Array.isArray(a
 const CORES_PASSO = [['#5b6b7a', 'Cinza'], ['#2f6fd6', 'Azul'], ['#d1301b', 'Vermelho'], ['#1f8a4c', 'Verde'], ['#c99400', 'Amarelo'], ['#16324f', 'Marinho'], ['#7a4fd0', 'Roxo']];
 const GUIA_PADRAO = [
   { titulo: 'Cor de cada pano', linhas: ['Vermelho · banheiro', 'Azul · quarto', 'Verde · cozinha', 'Amarelo · chão'] },
-  { titulo: 'Regras de ouro', linhas: ['Sempre a mesma ordem. O passo a passo manda.', 'Começar pelo andar mais alto.', 'Nunca misturar produtos. Frasco sem rótulo não se usa.', 'Balde sobe vazio e enche na pia do apartamento.', 'Sacos de lixo e roupa ficam na porta e descem no fim do andar.', 'Objeto esquecido vai para a caixa de achados.', 'Corrimão sempre. Calçado antiderrapante e luvas.', 'Pronto só depois das 4 fotos aprovadas.'] },
+  { titulo: 'Regras de ouro', linhas: ['Sempre a mesma ordem. O passo a passo manda.', 'Começar pelo andar mais alto.', 'Nunca misturar produtos. Frasco sem rótulo não se usa.', 'Balde sobe vazio e enche na pia do apartamento.', 'Sacos de lixo e roupa ficam na porta e descem no fim do andar.', 'Objeto esquecido vai para a caixa de achados.', 'Corrimão sempre. Calçado antiderrapante e luvas.', 'Pronto só depois da aprovação da gestão.'] },
   { titulo: 'Sentiu dor, tontura ou caiu?', linhas: ['Pare na hora e avise a gestão. Ninguém fica sem atendimento.'] },
   { titulo: 'Quem procurar', linhas: ['Dúvida no passo a passo: gestão.', 'Material acabando: botão "Material acabando" no apartamento.', 'Algo quebrou ou manchou: botão no apartamento, com foto.', 'Dor, tontura ou queda: pare e avise a gestão na hora.'] },
   { titulo: 'Por que o chão é por último?', linhas: ['A poeira cai de cima. Se limpar o chão antes, ele suja de novo.'] },
@@ -1039,8 +1039,8 @@ function Apartamento({ ctx, id, voltar }) {
                   {ed && <AvisoRapido onde={`${a.nome} / ${resInfo(a.residencial).n}`} dia={dia} avisar={avisar} recarregar={ctx.recarregar} />}
                   {ed && vist && <button className="sv-big sv-l" onClick={() => salvar(id, { tipo: 'limpeza', passos: Array(ctx.P.limpeza.length).fill(0) }, 'Agora é limpeza completa')}>Encontrei sujeira: fazer limpeza completa</button>}
 
-                  <h3 className="sv-h3">As 4 fotos finais</h3>
-                  <div className="sv-fotos">{FOTOS.map((f, i) => {
+                  <h3 className="sv-h3">Fotos finais <span className="sv-opc">(opcional)</span></h3>
+                  {!ed && nf === 0 ? <p className="sv-meta">Nenhuma foto enviada.</p> : <div className="sv-fotos">{FOTOS.map((f, i) => {
                     const c = x.fotos[i], url = c && links[c];
                     return (
                       <div key={i} className={'sv-foto' + (c ? ' sv-tem' : '') + (c && !ed ? ' sv-zoom' : '')}
@@ -1050,16 +1050,18 @@ function Apartamento({ ctx, id, voltar }) {
                         {ed && <input type="file" accept="image/*" capture="environment" aria-label={'Foto ' + f} disabled={enviando !== -1} onChange={e => { aoFoto(i, e.target.files[0]); e.target.value = ''; }} />}
                       </div>
                     );
-                  })}</div>
+                  })}</div>}
 
                   {ed && (() => {
                     const falta = P.length - feitos;
                     return <>
-                      <button className="sv-big sv-g" disabled={falta > 0 || nf < 4} onClick={() => salvar(id, { status: 'fotos', fim: new Date().toISOString() }, 'Enviado para a gestão')}>Enviar para aprovação</button>
-                      {(falta > 0 || nf < 4) && <p className="sv-meta">Faltam {falta} passo(s) e {4 - nf} foto(s).</p>}
+                      {/* as fotos ajudam a gestão, mas não impedem o envio: só os passos são obrigatórios */}
+                      <button className="sv-big sv-g" disabled={falta > 0} onClick={() => salvar(id, { status: 'fotos', fim: new Date().toISOString() }, 'Enviado para a gestão')}>Enviar para aprovação</button>
+                      {falta > 0 && <p className="sv-meta">Falta{falta > 1 ? 'm' : ''} {falta} passo{falta > 1 ? 's' : ''}.</p>}
+                      {falta === 0 && nf < 4 && <p className="sv-meta">As fotos não são obrigatórias, mas ajudam a gestão a aprovar mais rápido.</p>}
                     </>;
                   })()}
-                  {!gestao && x.status === 'fotos' && <div className="sv-card">Fotos enviadas. Aguarde a resposta da gestão.</div>}
+                  {!gestao && x.status === 'fotos' && <div className="sv-card">Enviado. Aguarde a resposta da gestão.</div>}
                   {gestao && x.status === 'fotos' && (
                     <>
                       <button className="sv-big sv-g" onClick={() => salvar(id, { status: 'pronto' }, 'Apartamento liberado')}>Aprovado</button>
@@ -1834,6 +1836,7 @@ const CSS = `
 .sv-head-card{margin-bottom:6px}.sv-head-card h3{margin:0}
 .sv-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;overflow:visible}
 .sv-vel{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0 6px}
+.sv-opc{font-weight:600;font-size:.8em;color:var(--mut)}
 .sv-sec{margin:14px 0 4px}
 .sv-sec-h{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:18px}
 .sv-sec-h i{width:14px;height:14px;border-radius:50%;flex:none}
