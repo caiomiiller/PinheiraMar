@@ -7,7 +7,7 @@ import { Plus, Search, Download, Upload, Database, Pencil, Trash2, Copy, Chevron
 import { C, F, R, objetoTema, temaEscuroAtivo, SIMBOLO_RESIDENCIAL } from '../../lib/constants';
 import { money, nights, ymd, today, parseYMD, fmtShort, uid, code, isAvailable, stayBreakdown,
   nightlyRate, addDays, holidaysOn, HOLIDAY_LABELS, WD, HOLIDAY_COLORS, MS,
-  seasonForDate, aptRates, roomFullName, overlaps, capacidadeBaseOf } from '../../lib/helpers';
+  seasonForDate, aptRates, roomFullName, overlaps, capacidadeBaseOf, holdExpirado } from '../../lib/helpers';
 import { buildCSV, downloadBlob, rowToReserva, PAISES, reservaToRow, CSV_COLS } from '../../lib/csvUtils';
 import { Card, PageHead, Badge, Btn, Modal, Field, TextInput, DateInput, Select, Textarea, duplicateInList,
   Note, STATUS, ConfirmDialog, CheckinBadge, CheckoutBadge, barBackground, displayStatus, Stepper, MoneyInput, corSolidaStatus } from '../../components/ui';
@@ -229,7 +229,24 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
    .map(c => (c.sep ? c : { ...c, n: aptsAtivos.filter(a => naCategoria(a, c.key)).length }));
   // filtro guardado que deixou de existir (ex.: residencial removido) = Todos
   const catAtiva = categoriasPainel.some(c => c.key === catPainel) ? catPainel : null;
-  const aptsCalendario = data.apartamentos.filter(a => naCategoria(a, catAtiva));
+  // "Saídas hoje" (a pedido do Caio, 2027-01-02): só os apartamentos com
+  // check-out previsto para hoje, para programar a limpeza. Soma-se ao filtro
+  // de categoria (ex.: Saídas hoje + Caminho do Mar). Não fica guardado: ao
+  // reabrir o painel noutro dia, começa desligado.
+  const [saidasHoje, setSaidasHoje] = useState(false);
+  const hojeStr = ymd(today());
+  const aptsSaindoHoje = useMemo(() => {
+    const ids = new Set();
+    const agora = Date.now();
+    for (const r of data.reservas) {
+      if (r.checkOut !== hojeStr || r.status === 'cancelada' || r.status === 'bloqueio' || holdExpirado(r, agora)) continue;
+      ids.add(r.apartamentoId);
+    }
+    return ids;
+  }, [data.reservas, hojeStr]);
+  // contagem já respeita o filtro de categoria escolhido ao lado
+  const nSaidasHoje = data.apartamentos.filter(a => naCategoria(a, catAtiva) && aptsSaindoHoje.has(a.id)).length;
+  const aptsCalendario = data.apartamentos.filter(a => naCategoria(a, catAtiva) && (!saidasHoje || aptsSaindoHoje.has(a.id)));
   const aptResidencial = (id) => residencialOf(data, data.apartamentos.find(a => a.id === id));
   const cap1 = (str) => str.charAt(0).toUpperCase() + str.slice(1);
   const monthLabel = useMemo(() => {
@@ -654,6 +671,16 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
             </label>
           </div>
           <div className="pm-res-filtros" role="group" aria-label="Filtrar apartamentos" style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
+            {/* Saídas hoje: liga/desliga, soma-se à categoria; o calendário começa 3 dias antes de hoje para se ver a estadia que termina (ao desligar, volta a hoje) */}
+            <button type="button" onClick={() => { setStart(saidasHoje ? today() : addDays(today(), -3)); setSaidasHoje(v => !v); }} aria-pressed={saidasHoje}
+              aria-label={`Saídas hoje: ${nSaidasHoje}`} title="Só os apartamentos com check-out previsto para hoje (para programar a limpeza)"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: celular ? 38 : 32, padding: celular ? '0 11px' : '0 12px', borderRadius: R.pilula, border: `1px solid ${saidasHoje ? '#D98A00' : C.line}`, background: saidasHoje ? 'rgba(217,138,0,.16)' : 'transparent', color: saidasHoje ? C.ink : C.inkSoft, fontSize: 13, fontWeight: saidasHoje ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
+              <LogOut size={15} color={saidasHoje ? '#D98A00' : undefined} />
+              {celular
+                ? <span style={{ fontSize: 13.5, fontWeight: 700 }}>{nSaidasHoje}</span>
+                : <>Saídas hoje <span style={{ fontSize: 11.5, fontWeight: 700, minWidth: 18, textAlign: 'center', borderRadius: R.pilula, padding: '1px 6px', background: nSaidasHoje ? '#D98A00' : 'transparent', color: nSaidasHoje ? '#fff' : C.inkSoft }}>{nSaidasHoje}</span></>}
+            </button>
+            <span aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
             {categoriasPainel.map((c, i) => c.sep
               ? <span key={'sep' + i} aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
               : (
@@ -703,6 +730,9 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 })}
               </div>
               {/* rows */}
+              {saidasHoje && aptsCalendario.length === 0 && (
+                <div style={{ padding: '18px 16px', fontSize: 13.5, color: C.inkSoft }}>Nenhum check-out previsto para hoje{catAtiva ? ' nesta categoria' : ''}.</div>
+              )}
               {aptsCalendario.map(apt => {
                 // residencial do apartamento — precisa dele para o sinalPct
                 // usado no prefixo "50% " das reservas em estado "Reservado"
