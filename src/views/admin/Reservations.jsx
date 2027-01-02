@@ -132,7 +132,7 @@ function ResPill({ residencial }) {
   );
 }
 
-export function Reservations({ data, update, openReservationId, onOpenedReservation, filtroLista, onFiltroListaAplicado }) {
+export function Reservations({ data, update, openReservationId, onOpenedReservation, filtroHoje, onFiltroHojeAplicado }) {
   const [view, setView] = useState('calendario');
   // O calendário abre sempre a partir do dia de hoje (não do dia 1 do mês) —
   // a pedido do Caio (2026-09-26).
@@ -229,24 +229,37 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
    .map(c => (c.sep ? c : { ...c, n: aptsAtivos.filter(a => naCategoria(a, c.key)).length }));
   // filtro guardado que deixou de existir (ex.: residencial removido) = Todos
   const catAtiva = categoriasPainel.some(c => c.key === catPainel) ? catPainel : null;
-  // "Saídas hoje" (a pedido do Caio, 2027-01-02): só os apartamentos com
-  // check-out previsto para hoje, para programar a limpeza. Soma-se ao filtro
-  // de categoria (ex.: Saídas hoje + Caminho do Mar). Não fica guardado: ao
-  // reabrir o painel noutro dia, começa desligado.
-  const [saidasHoje, setSaidasHoje] = useState(false);
+  // "Entradas hoje" / "Saídas hoje" (a pedido do Caio, 2027-01-02): só os
+  // apartamentos com check-in (ou check-out) previsto para hoje, para
+  // organizar a recepção e a limpeza. Um de cada vez; soma-se ao filtro de
+  // categoria. Não fica guardado: ao reabrir o painel noutro dia, começa
+  // desligado. O "Ver todas" dos quadros do Painel abre já com o filtro.
+  const [movHoje, setMovHoje] = useState(null); // null | 'entradas' | 'saidas'
   const hojeStr = ymd(today());
-  const aptsSaindoHoje = useMemo(() => {
-    const ids = new Set();
+  const aptsMovHoje = useMemo(() => {
+    const ent = new Set(), sai = new Set();
     const agora = Date.now();
     for (const r of data.reservas) {
-      if (r.checkOut !== hojeStr || r.status === 'cancelada' || r.status === 'bloqueio' || holdExpirado(r, agora)) continue;
-      ids.add(r.apartamentoId);
+      if (r.status === 'cancelada' || r.status === 'bloqueio' || holdExpirado(r, agora)) continue;
+      if (r.checkIn === hojeStr) ent.add(r.apartamentoId);
+      if (r.checkOut === hojeStr) sai.add(r.apartamentoId);
     }
-    return ids;
+    return { entradas: ent, saidas: sai };
   }, [data.reservas, hojeStr]);
-  // contagem já respeita o filtro de categoria escolhido ao lado
-  const nSaidasHoje = data.apartamentos.filter(a => naCategoria(a, catAtiva) && aptsSaindoHoje.has(a.id)).length;
-  const aptsCalendario = data.apartamentos.filter(a => naCategoria(a, catAtiva) && (!saidasHoje || aptsSaindoHoje.has(a.id)));
+  // saídas: o calendário começa 3 dias antes para se ver a estadia que
+  // termina; entradas e desligar: volta a hoje
+  const escolherMovHoje = (k) => { setMovHoje(k); setStart(k === 'saidas' ? addDays(today(), -3) : today()); };
+  useEffect(() => {
+    if (!filtroHoje) return;
+    setView('calendario');
+    escolherMovHoje(filtroHoje.tipo);
+    // mesmo residencial do Painel, para a lista bater com o quadro de lá
+    if (filtroHoje.residencialId) setCatPainel(`res:${filtroHoje.residencialId}`);
+    onFiltroHojeAplicado?.();
+  }, [filtroHoje]); // eslint-disable-line react-hooks/exhaustive-deps
+  // contagens já respeitam o filtro de categoria escolhido ao lado
+  const nMovHoje = (k) => data.apartamentos.filter(a => naCategoria(a, catAtiva) && aptsMovHoje[k].has(a.id)).length;
+  const aptsCalendario = data.apartamentos.filter(a => naCategoria(a, catAtiva) && (!movHoje || aptsMovHoje[movHoje].has(a.id)));
   const aptResidencial = (id) => residencialOf(data, data.apartamentos.find(a => a.id === id));
   const cap1 = (str) => str.charAt(0).toUpperCase() + str.slice(1);
   const monthLabel = useMemo(() => {
@@ -489,33 +502,8 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
   // "Reservas por status" do Financeiro, somado ao filtro de pagamento já
   // existente (não o substitui)
   const [statusFilter, setStatusFilter] = useState('todas');
-  // "Próximos check-ins" / "Próximos check-outs" (a pedido do Caio,
-  // 2027-01-02): o "Ver todas" dos quadros do Painel abre a Lista com este
-  // filtro — reservas com entrada (ou saída) de hoje em diante, pela ordem da
-  // data, com a mesma regra dos quadros (sem canceladas nem pedidos do site
-  // com prazo vencido). `movRes` limita ao residencial que estava aberto no
-  // Painel. Só muda o que se vê.
-  const [movFilter, setMovFilter] = useState(null); // null | 'checkin' | 'checkout'
-  const [movRes, setMovRes] = useState(null);
-  useEffect(() => {
-    if (!filtroLista) return;
-    setView('lista');
-    setMovFilter(filtroLista.tipo);
-    setMovRes(filtroLista.residencialId || null);
-    setStatusFilter('todas'); setPaymentFilter('todas'); setSearch('');
-    onFiltroListaAplicado?.();
-  }, [filtroLista]); // eslint-disable-line react-hooks/exhaustive-deps
-  const movCampo = movFilter === 'checkout' ? 'checkOut' : 'checkIn';
-  const hojeLista = ymd(today());
-  const listBase = movFilter
-    ? data.reservas
-      .filter(r => r.status !== 'cancelada' && !holdExpirado(r) && (r[movCampo] || '') >= hojeLista
-        && (!movRes || data.apartamentos.find(a => a.id === r.apartamentoId)?.residencialId === movRes))
-      .sort((a, b) => (a[movCampo] || '').localeCompare(b[movCampo] || '') || aptName(a.apartamentoId).localeCompare(aptName(b.apartamentoId), 'pt', { numeric: true }))
-    : listSorted;
-  const movResNome = movRes ? (data.residenciais || []).find(x => x.id === movRes)?.nome : null;
-  const listFiltered = (paymentFilter === 'todas' ? listBase
-    : listBase.filter(r => r.status !== 'bloqueio' && (paymentFilter === 'sem' ? (Number(r.valorPago) || 0) <= 0 : (Number(r.valorPago) || 0) > 0)))
+  const listFiltered = (paymentFilter === 'todas' ? listSorted
+    : listSorted.filter(r => r.status !== 'bloqueio' && (paymentFilter === 'sem' ? (Number(r.valorPago) || 0) <= 0 : (Number(r.valorPago) || 0) > 0)))
     .filter(r => statusFilter === 'todas' || r.status === statusFilter)
     .filter(matchesSearch);
   const listCap = 300;
@@ -696,15 +684,20 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
             </label>
           </div>
           <div className="pm-res-filtros" role="group" aria-label="Filtrar apartamentos" style={{ flexBasis: '100%', display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', paddingTop: 10, borderTop: `1px solid ${C.line}` }}>
-            {/* Saídas hoje: liga/desliga, soma-se à categoria; o calendário começa 3 dias antes de hoje para se ver a estadia que termina (ao desligar, volta a hoje) */}
-            <button type="button" onClick={() => { setStart(saidasHoje ? today() : addDays(today(), -3)); setSaidasHoje(v => !v); }} aria-pressed={saidasHoje}
-              aria-label={`Saídas hoje: ${nSaidasHoje}`} title="Só os apartamentos com check-out previsto para hoje (para programar a limpeza)"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: celular ? 38 : 32, padding: celular ? '0 11px' : '0 12px', borderRadius: R.pilula, border: `1px solid ${saidasHoje ? '#D98A00' : C.line}`, background: saidasHoje ? 'rgba(217,138,0,.16)' : 'transparent', color: saidasHoje ? C.ink : C.inkSoft, fontSize: 13, fontWeight: saidasHoje ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
-              <LogOut size={15} color={saidasHoje ? '#D98A00' : undefined} />
-              {celular
-                ? <span style={{ fontSize: 13.5, fontWeight: 700 }}>{nSaidasHoje}</span>
-                : <>Saídas hoje <span style={{ fontSize: 11.5, fontWeight: 700, minWidth: 18, textAlign: 'center', borderRadius: R.pilula, padding: '1px 6px', background: nSaidasHoje ? '#D98A00' : 'transparent', color: nSaidasHoje ? '#fff' : C.inkSoft }}>{nSaidasHoje}</span></>}
-            </button>
+            {/* Entradas hoje / Saídas hoje: liga/desliga (um de cada vez), soma-se à categoria */}
+            {[['entradas', 'Entradas hoje', LogIn, '#2E8B57', 'check-in'], ['saidas', 'Saídas hoje', LogOut, '#D98A00', 'check-out']].map(([k, rot, Ic, cor, termo]) => {
+              const on = movHoje === k, n = nMovHoje(k);
+              return (
+                <button key={k} type="button" onClick={() => escolherMovHoje(on ? null : k)} aria-pressed={on}
+                  aria-label={`${rot}: ${n}`} title={`Só os apartamentos com ${termo} previsto para hoje`}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, height: celular ? 38 : 32, padding: celular ? '0 11px' : '0 12px', borderRadius: R.pilula, border: `1px solid ${on ? cor : C.line}`, background: on ? `${cor}29` : 'transparent', color: on ? C.ink : C.inkSoft, fontSize: 13, fontWeight: on ? 700 : 500, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, fontFamily: F.sans }}>
+                  <Ic size={15} color={on ? cor : undefined} />
+                  {celular
+                    ? <span style={{ fontSize: 13.5, fontWeight: 700 }}>{n}</span>
+                    : <>{rot} <span style={{ fontSize: 11.5, fontWeight: 700, minWidth: 18, textAlign: 'center', borderRadius: R.pilula, padding: '1px 6px', background: n ? cor : 'transparent', color: n ? '#fff' : C.inkSoft }}>{n}</span></>}
+                </button>
+              );
+            })}
             <span aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
             {categoriasPainel.map((c, i) => c.sep
               ? <span key={'sep' + i} aria-hidden style={{ width: 1, height: 22, background: C.line, margin: '0 4px', flexShrink: 0 }} />
@@ -755,8 +748,8 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 })}
               </div>
               {/* rows */}
-              {saidasHoje && aptsCalendario.length === 0 && (
-                <div style={{ padding: '18px 16px', fontSize: 13.5, color: C.inkSoft }}>Nenhum check-out previsto para hoje{catAtiva ? ' nesta categoria' : ''}.</div>
+              {movHoje && aptsCalendario.length === 0 && (
+                <div style={{ padding: '18px 16px', fontSize: 13.5, color: C.inkSoft }}>Nenhum {movHoje === 'saidas' ? 'check-out' : 'check-in'} previsto para hoje{catAtiva ? ' nesta categoria' : ''}.</div>
               )}
               {aptsCalendario.map(apt => {
                 // residencial do apartamento — precisa dele para o sinalPct
@@ -965,23 +958,7 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 </button>
               ))}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexBasis: '100%' }}>
-              <span style={{ fontSize: 12, color: C.inkSoft }}>Movimento:</span>
-              {[[null, 'Todas'], ['checkin', 'Próximos check-ins', LogIn], ['checkout', 'Próximos check-outs', LogOut]].map(([k, rot, Ic]) => (
-                <button key={k || 'todas'} onClick={() => { setMovFilter(k); if (!k) setMovRes(null); }} aria-pressed={movFilter === k}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', borderRadius: R.pilula, border: 'none', cursor: 'pointer', fontWeight: 600, background: movFilter === k ? C.acao : C.espuma, color: movFilter === k ? C.white : C.inkSoft }}>
-                  {Ic && <Ic size={13} />} {rot}
-                </button>
-              ))}
-              {movFilter && movResNome && (
-                <button onClick={() => setMovRes(null)} title="Mostrar todos os residenciais"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', borderRadius: R.pilula, border: `1px solid ${C.line}`, cursor: 'pointer', fontWeight: 600, background: 'transparent', color: C.ink }}>
-                  {movResNome} <X size={12} />
-                </button>
-              )}
-              {movFilter && <span style={{ fontSize: 12, color: C.inkSoft }}>de hoje em diante, pela data de {movFilter === 'checkout' ? 'saída' : 'entrada'}</span>}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: movFilter ? 0.45 : 1 }} title={movFilter ? 'Com "Próximos check-ins/check-outs" a lista fica pela ordem da data' : undefined}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: 12, color: C.inkSoft }}>Ordenação:</span>
               <button onClick={() => { setManualOrder(false); setSortKey('criadoEm'); setSortDir('desc'); }} style={{ fontSize: 12, padding: '4px 10px', borderRadius: R.campo, border: 'none', cursor: 'pointer', fontWeight: 600, background: !manualOrder ? C.acao : C.espuma, color: !manualOrder ? C.white : C.inkSoft }}>Por data</button>
               <button onClick={() => setManualOrder(true)} style={{ fontSize: 12, padding: '4px 10px', borderRadius: R.campo, border: 'none', cursor: 'pointer', fontWeight: 600, background: manualOrder ? C.acao : C.espuma, color: manualOrder ? C.white : C.inkSoft }}>Manual ⠿</button>
@@ -994,7 +971,7 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 {[['Código', 'codigo'], ['Residencial', 'residencial'], ['Apartamento', 'apartamento'], ['Hóspede', 'hospede'], ['Estadia', 'checkIn'], ['Criada em', 'criadoEm'], ['Origem', 'origem'], ['Total', 'total'], ['Valor pago', 'valorPago'], ['Estado', 'estado']].map(([h, key]) => (
                   <th key={key} onClick={() => sortByColumn(key)} title="Ordenar por esta coluna"
                     style={{ padding: '12px 14px', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                    {h}{movFilter ? (key === 'checkIn' ? ' ▲' : '') : (!manualOrder && sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '')}
+                    {h}{!manualOrder && sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                   </th>
                 ))}
                 <th style={{ padding: '12px 14px', fontWeight: 700, fontSize: 12.5 }}></th>
