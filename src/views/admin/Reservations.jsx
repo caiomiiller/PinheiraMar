@@ -132,7 +132,7 @@ function ResPill({ residencial }) {
   );
 }
 
-export function Reservations({ data, update, openReservationId, onOpenedReservation }) {
+export function Reservations({ data, update, openReservationId, onOpenedReservation, filtroLista, onFiltroListaAplicado }) {
   const [view, setView] = useState('calendario');
   // O calendário abre sempre a partir do dia de hoje (não do dia 1 do mês) —
   // a pedido do Caio (2026-09-26).
@@ -489,8 +489,33 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
   // "Reservas por status" do Financeiro, somado ao filtro de pagamento já
   // existente (não o substitui)
   const [statusFilter, setStatusFilter] = useState('todas');
-  const listFiltered = (paymentFilter === 'todas' ? listSorted
-    : listSorted.filter(r => r.status !== 'bloqueio' && (paymentFilter === 'sem' ? (Number(r.valorPago) || 0) <= 0 : (Number(r.valorPago) || 0) > 0)))
+  // "Próximos check-ins" / "Próximos check-outs" (a pedido do Caio,
+  // 2027-01-02): o "Ver todas" dos quadros do Painel abre a Lista com este
+  // filtro — reservas com entrada (ou saída) de hoje em diante, pela ordem da
+  // data, com a mesma regra dos quadros (sem canceladas nem pedidos do site
+  // com prazo vencido). `movRes` limita ao residencial que estava aberto no
+  // Painel. Só muda o que se vê.
+  const [movFilter, setMovFilter] = useState(null); // null | 'checkin' | 'checkout'
+  const [movRes, setMovRes] = useState(null);
+  useEffect(() => {
+    if (!filtroLista) return;
+    setView('lista');
+    setMovFilter(filtroLista.tipo);
+    setMovRes(filtroLista.residencialId || null);
+    setStatusFilter('todas'); setPaymentFilter('todas'); setSearch('');
+    onFiltroListaAplicado?.();
+  }, [filtroLista]); // eslint-disable-line react-hooks/exhaustive-deps
+  const movCampo = movFilter === 'checkout' ? 'checkOut' : 'checkIn';
+  const hojeLista = ymd(today());
+  const listBase = movFilter
+    ? data.reservas
+      .filter(r => r.status !== 'cancelada' && !holdExpirado(r) && (r[movCampo] || '') >= hojeLista
+        && (!movRes || data.apartamentos.find(a => a.id === r.apartamentoId)?.residencialId === movRes))
+      .sort((a, b) => (a[movCampo] || '').localeCompare(b[movCampo] || '') || aptName(a.apartamentoId).localeCompare(aptName(b.apartamentoId), 'pt', { numeric: true }))
+    : listSorted;
+  const movResNome = movRes ? (data.residenciais || []).find(x => x.id === movRes)?.nome : null;
+  const listFiltered = (paymentFilter === 'todas' ? listBase
+    : listBase.filter(r => r.status !== 'bloqueio' && (paymentFilter === 'sem' ? (Number(r.valorPago) || 0) <= 0 : (Number(r.valorPago) || 0) > 0)))
     .filter(r => statusFilter === 'todas' || r.status === statusFilter)
     .filter(matchesSearch);
   const listCap = 300;
@@ -940,7 +965,23 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 </button>
               ))}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flexBasis: '100%' }}>
+              <span style={{ fontSize: 12, color: C.inkSoft }}>Movimento:</span>
+              {[[null, 'Todas'], ['checkin', 'Próximos check-ins', LogIn], ['checkout', 'Próximos check-outs', LogOut]].map(([k, rot, Ic]) => (
+                <button key={k || 'todas'} onClick={() => { setMovFilter(k); if (!k) setMovRes(null); }} aria-pressed={movFilter === k}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', borderRadius: R.pilula, border: 'none', cursor: 'pointer', fontWeight: 600, background: movFilter === k ? C.acao : C.espuma, color: movFilter === k ? C.white : C.inkSoft }}>
+                  {Ic && <Ic size={13} />} {rot}
+                </button>
+              ))}
+              {movFilter && movResNome && (
+                <button onClick={() => setMovRes(null)} title="Mostrar todos os residenciais"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, padding: '4px 10px', borderRadius: R.pilula, border: `1px solid ${C.line}`, cursor: 'pointer', fontWeight: 600, background: 'transparent', color: C.ink }}>
+                  {movResNome} <X size={12} />
+                </button>
+              )}
+              {movFilter && <span style={{ fontSize: 12, color: C.inkSoft }}>de hoje em diante, pela data de {movFilter === 'checkout' ? 'saída' : 'entrada'}</span>}
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, opacity: movFilter ? 0.45 : 1 }} title={movFilter ? 'Com "Próximos check-ins/check-outs" a lista fica pela ordem da data' : undefined}>
               <span style={{ fontSize: 12, color: C.inkSoft }}>Ordenação:</span>
               <button onClick={() => { setManualOrder(false); setSortKey('criadoEm'); setSortDir('desc'); }} style={{ fontSize: 12, padding: '4px 10px', borderRadius: R.campo, border: 'none', cursor: 'pointer', fontWeight: 600, background: !manualOrder ? C.acao : C.espuma, color: !manualOrder ? C.white : C.inkSoft }}>Por data</button>
               <button onClick={() => setManualOrder(true)} style={{ fontSize: 12, padding: '4px 10px', borderRadius: R.campo, border: 'none', cursor: 'pointer', fontWeight: 600, background: manualOrder ? C.acao : C.espuma, color: manualOrder ? C.white : C.inkSoft }}>Manual ⠿</button>
@@ -953,7 +994,7 @@ export function Reservations({ data, update, openReservationId, onOpenedReservat
                 {[['Código', 'codigo'], ['Residencial', 'residencial'], ['Apartamento', 'apartamento'], ['Hóspede', 'hospede'], ['Estadia', 'checkIn'], ['Criada em', 'criadoEm'], ['Origem', 'origem'], ['Total', 'total'], ['Valor pago', 'valorPago'], ['Estado', 'estado']].map(([h, key]) => (
                   <th key={key} onClick={() => sortByColumn(key)} title="Ordenar por esta coluna"
                     style={{ padding: '12px 14px', fontWeight: 700, fontSize: 12.5, cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}>
-                    {h}{!manualOrder && sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                    {h}{movFilter ? (key === 'checkIn' ? ' ▲' : '') : (!manualOrder && sortKey === key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '')}
                   </th>
                 ))}
                 <th style={{ padding: '12px 14px', fontWeight: 700, fontSize: 12.5 }}></th>

@@ -4,7 +4,7 @@ import { C, F, R } from '../../lib/constants';
 import { nights, parseYMD, ymd, today, addDays, seasonForDate, fmtShort, fmtLong, holdExpirado, money } from '../../lib/helpers';
 import { Card, PageHead, Badge, Btn, CheckinBadge, CheckoutBadge, displayStatus } from '../../components/ui';
 
-export function Dashboard({ data, go, openReservation, update }) {
+export function Dashboard({ data, go, openReservation, verListaMovimento, update }) {
   const t = today();
   const hojeY = ymd(t);
   const agoraMs = Date.now();
@@ -229,7 +229,7 @@ export function Dashboard({ data, go, openReservation, update }) {
             <h3 style={{ fontFamily: F.disp, fontSize: 18, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               <ArrowRight size={15} color={C.brisa} /> Próximos check-ins
             </h3>
-            <Btn size="sm" variant="ghost" onClick={() => go('reservas')}>Ver todas</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => (verListaMovimento ? verListaMovimento('checkin') : go('reservas'))}>Ver todas</Btn>
           </div>
           {proxCheckins.length === 0
             ? <p style={{ color: C.inkSoft, fontSize: 14, margin: 0 }}>Sem chegadas agendadas.</p>
@@ -241,7 +241,7 @@ export function Dashboard({ data, go, openReservation, update }) {
             <h3 style={{ fontFamily: F.disp, fontSize: 18, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
               <ChevronLeft size={15} color={C.acao} /> Próximos check-outs
             </h3>
-            <Btn size="sm" variant="ghost" onClick={() => go('reservas')}>Ver todas</Btn>
+            <Btn size="sm" variant="ghost" onClick={() => (verListaMovimento ? verListaMovimento('checkout') : go('reservas'))}>Ver todas</Btn>
           </div>
           {proxCheckouts.length === 0
             ? <p style={{ color: C.inkSoft, fontSize: 14, margin: 0 }}>Sem saídas agendadas.</p>

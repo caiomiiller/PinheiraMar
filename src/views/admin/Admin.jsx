@@ -61,6 +61,10 @@ export function Admin({ data, update, initialResidencialId, onTema }) {
   // (ver Dashboard.jsx "Próximos check-ins/check-outs")
   const [pendingReservationId, setPendingReservationId] = useState(null);
   const openReservation = (id) => { setPendingReservationId(id); setTab('reservas'); };
+  // "Ver todas" dos Próximos check-ins/check-outs do Painel: abre a Lista das
+  // Reservas já filtrada ({ tipo: 'checkin' | 'checkout', residencialId })
+  const [pendingFiltroLista, setPendingFiltroLista] = useState(null);
+  const verListaMovimento = (tipo) => { setPendingFiltroLista({ tipo, residencialId }); setTab('reservas'); };
 
 
   // `scoped` tem a mesma forma que o antigo `data` de um único imóvel
@@ -214,12 +218,12 @@ export function Admin({ data, update, initialResidencialId, onTema }) {
               formulário começam de novo com os dados do residencial escolhido
               (antes, "Salvar" em Configurações/Políticas podia gravar os dados
               do residencial anterior por cima do novo). */}
-          {tab === 'painel' && <Dashboard key={residencialId} data={scoped} go={setTab} openReservation={openReservation} update={scopedUpdate} />}
+          {tab === 'painel' && <Dashboard key={residencialId} data={scoped} go={setTab} openReservation={openReservation} verListaMovimento={verListaMovimento} update={scopedUpdate} />}
           {/* Reservas é partilhado pelos dois residenciais (não usa o "recorte" do
               imóvel seleccionado) — o gestor regista/confirma reservas de qualquer
               imóvel neste mesmo ambiente, com uma etiqueta de cor a identificar a
               qual residencial cada apartamento pertence. Ver Reservations.jsx. */}
-          {tab === 'reservas' && <Reservations data={data} update={update} openReservationId={pendingReservationId} onOpenedReservation={() => setPendingReservationId(null)} />}
+          {tab === 'reservas' && <Reservations data={data} update={update} openReservationId={pendingReservationId} onOpenedReservation={() => setPendingReservationId(null)} filtroLista={pendingFiltroLista} onFiltroListaAplicado={() => setPendingFiltroLista(null)} />}
           {tab === 'financeiro' && <Financeiro key={residencialId} data={scoped} go={setTab} />}
           {tab === 'apartamentos' && <Apartments key={residencialId} data={scoped} update={scopedUpdate} />}
           {tab === 'temporadas' && <Seasons key={residencialId} data={scoped} update={scopedUpdate} />}
