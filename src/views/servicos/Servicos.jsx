@@ -1452,7 +1452,9 @@ function Equipe({ avisar, config, avisos, recarregar }) {
 const ORDEM_TV = { limpando: 0, ajustar: 0, liberado: 1, vistoria: 1, sujo: 2, fotos: 3 };
 
 function PainelTV({ ctx, erroRede }) {
-  const { aptos, est, config, dia, amanha } = ctx;
+  const { aptos, est, config, dia, amanha, gestao } = ctx;
+  const [editar, setEditar] = useState(null);   // gestão: apartamento aberto para mudar estado/responsável
+  const equipe = useEquipeAtiva(gestao);
   const [agora, setAgora] = useState(() => new Date());
   const [cheia, setCheia] = useState(false);
   // botões "Tela cheia" e "Sair": só aparecem ao mexer o rato ou tocar na tela
@@ -1536,7 +1538,8 @@ function PainelTV({ ctx, erroRede }) {
                     const pronto = x.status === 'pronto';
                     if (!pronto) pos += 1;
                     return (
-                      <div key={a.id} className={'tv-apt' + (pronto ? ' tv-ok' : '')} style={{ borderColor: cor, background: pronto ? undefined : cor + '26' }}>
+                      <div key={a.id} className={'tv-apt' + (pronto ? ' tv-ok' : '') + (gestao ? ' tv-apt-ed' : '')} style={{ borderColor: cor, background: pronto ? undefined : cor + '26' }}
+                        {...(gestao ? { role: 'button', tabIndex: 0, title: 'Mudar estado ou responsável', onClick: () => setEditar(a.id), onKeyDown: e => { if (e.key === 'Enter') setEditar(a.id); } } : {})}>
                         <div className="tv-apt-top">
                           <span className="tv-pos" style={{ background: pronto ? ST.pronto.c : cor }}>{pronto ? '✓' : pos}</span>
                           <b>{a.nome}</b>
@@ -1545,7 +1548,7 @@ function PainelTV({ ctx, erroRede }) {
                         <div className="tv-st" style={{ color: cor }}>{stTexto(x)}</div>
                         {x.status === 'limpando' && <div className="tv-bar"><i style={{ width: `${(feitos / P.length) * 100}%`, background: cor }} /></div>}
                         <div className="tv-info">
-                          {x.status === 'limpando' ? `${feitos}/${P.length} · ${x.resp || ''}` : pronto && x.fim ? `Pronto ${hm(x.fim)}` : x.status === 'liberado' && x.liberado_em ? `Saiu ${hm(x.liberado_em)}` : x.resp || ''}
+                          {x.status === 'limpando' ? `${feitos}/${P.length} · ${x.resp || ''}` : pronto && x.fim ? `Pronto ${hm(x.fim)}${x.resp ? ' · ' + x.resp : ''}` : x.status === 'liberado' && x.liberado_em ? `Saiu ${hm(x.liberado_em)}` : x.resp || ''}
                         </div>
                       </div>
                     );
@@ -1556,6 +1559,8 @@ function PainelTV({ ctx, erroRede }) {
           );
         })}
       </main>
+
+      {gestao && editar && <TvEditar ctx={ctx} a={aptos.find(a => a.id === editar)} equipe={equipe} fechar={() => setEditar(null)} />}
 
       <footer className="tv-amanha" style={{ gridTemplateColumns: `repeat(${Math.max(residenciais.length, 1)}, minmax(0,1fr))` }}>
         {residenciais.map(r => {
@@ -1581,6 +1586,75 @@ function PainelTV({ ctx, erroRede }) {
       <div className={'tv-rodape' + (botoes ? ' tv-ver' : '')}>
         {!cheia && <button onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>Tela cheia</button>}
         <a href="/?servicos">Sair do modo TV</a>
+      </div>
+    </div>
+  );
+}
+
+// gestão, no painel da TV: toca no apartamento, escolhe quem está fazendo e o estado.
+// Serve para quando a equipe ainda não usa o app no celular.
+const ESTADOS_TV = [
+  ['sujo', 'Esperando saída'],
+  ['liberado', 'Pode começar'],
+  ['limpando', 'Em limpeza'],
+  ['fotos', 'Para aprovar'],
+  ['pronto', 'Pronto'],
+];
+function TvEditar({ ctx, a, equipe, fechar }) {
+  const { est, salvar } = ctx;
+  const x = a ? est(a.id) : null;
+  const [resp, setResp] = useState(x?.resp || '');
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') fechar(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [fechar]);
+  if (!a || !x) return null;
+  const agoraISO = () => new Date().toISOString();
+  const vist = x.tipo === 'vistoria';
+  const atual = x.status === 'vistoria' ? 'liberado' : x.status === 'ajustar' ? 'limpando' : x.status;
+  const mudar = (k) => {
+    if (k === 'limpando' && !resp) return;
+    const r = resp || null;
+    const campos = {
+      sujo: { status: 'sujo', liberado_em: null, resp: r, inicio: null, fim: null },
+      liberado: { status: vist ? 'vistoria' : 'liberado', liberado_em: x.liberado_em || agoraISO(), resp: r, inicio: null, fim: null },
+      limpando: { status: 'limpando', resp: r, inicio: x.inicio || agoraISO(), fim: null },
+      fotos: { status: 'fotos', resp: r, inicio: x.inicio || agoraISO(), fim: agoraISO() },
+      pronto: { status: 'pronto', resp: r, inicio: x.inicio || agoraISO(), fim: x.fim || agoraISO() },
+    }[k];
+    salvar(a.id, campos, `${a.nome}: ${ESTADOS_TV.find(e => e[0] === k)[1]}${r ? ' · ' + r : ''}`);
+    fechar();
+  };
+  const trocarPessoa = (nome) => {
+    setResp(nome);
+    // se já está em andamento, a troca de pessoa grava logo
+    if (['limpando', 'ajustar', 'fotos', 'pronto'].includes(x.status)) salvar(a.id, { resp: nome || null }, nome ? `${a.nome}: ${nome}` : `${a.nome}: sem responsável`);
+  };
+  return (
+    <div className="tv-modal" role="dialog" aria-modal="true" aria-label={`Mudar ${a.nome}`} onClick={fechar}>
+      <div className="tv-modal-c" onClick={e => e.stopPropagation()}>
+        <div className="tv-modal-top">
+          <Simbolo id={a.residencial} tam={40} />
+          <div><h2>{a.nome}</h2><span>{resInfo(a.residencial).n} · {a.piso}{vist ? ' · vistoria' : ''}{x.checkin ? ' · hóspede chega hoje' : ''}</span></div>
+          <button className="tv-modal-x" onClick={fechar} aria-label="Fechar">✕</button>
+        </div>
+        <h3>1. Quem está fazendo?</h3>
+        <div className="tv-modal-pessoas">
+          {equipe === null && <span className="tv-vazio">Carregando a equipe…</span>}
+          {(equipe || []).map(p => (
+            <button key={p.login} aria-pressed={resp === p.nome} onClick={() => trocarPessoa(resp === p.nome ? '' : p.nome)}>{p.nome}</button>
+          ))}
+        </div>
+        <h3>2. Como está?</h3>
+        <div className="tv-modal-estados">
+          {ESTADOS_TV.map(([k, t]) => {
+            const c = ST[k].c, sel = atual === k, bloq = k === 'limpando' && !resp;
+            return (
+              <button key={k} aria-pressed={sel} disabled={bloq} onClick={() => mudar(k)} style={{ borderColor: c, background: sel ? c : 'transparent', color: sel ? '#fff' : c }}>
+                {k === 'limpando' && vist ? 'Em vistoria' : t}
+                {bloq && <small>escolha a pessoa</small>}
+              </button>
+            );
+          })}
+        </div>
+        <p className="tv-modal-dica">Toque no estado para gravar. Muda na hora na TV e no celular de todos.</p>
       </div>
     </div>
   );
@@ -1964,6 +2038,19 @@ const CSS = `
 .tv-res h2{display:flex;align-items:center;gap:.8vw;font-size:1.5em;margin:0 0 .9vw;color:var(--tink)}
 .tv-res h2 i{width:.8em;height:.8em;border-radius:50%}
 .tv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(clamp(160px,13vw,340px),1fr));gap:.9vw}
+.tv-apt-ed{cursor:pointer;transition:transform .12s}.tv-apt-ed:hover{transform:scale(1.02);box-shadow:0 0 0 .2vw #fff3}
+.tv-modal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:50;padding:2vw}
+.tv-modal-c{background:#13202c;color:var(--tink);border-radius:1.4vw;padding:1.8vw 2.2vw;width:min(92vw,980px);max-height:92vh;overflow:auto;box-shadow:0 1vw 3vw #0009}
+.tv-modal-top{display:flex;align-items:center;gap:1vw}.tv-modal-top h2{margin:0;font-size:2.2em}.tv-modal-top span{color:var(--tmut);font-size:1em}
+.tv-modal-x{margin-left:auto;align-self:flex-start;background:none;border:0;color:var(--tmut);font-size:2em;cursor:pointer;min-width:48px;min-height:48px}
+.tv-modal-c h3{margin:1.4vw 0 .6vw;font-size:1.25em;color:var(--tmut)}
+.tv-modal-pessoas,.tv-modal-estados{display:flex;flex-wrap:wrap;gap:.8vw}
+.tv-modal-pessoas button{min-height:64px;min-width:140px;padding:.6vw 1.4vw;border-radius:999px;border:3px solid #3a4a5c;background:transparent;color:var(--tink);font:inherit;font-size:1.25em;font-weight:800;cursor:pointer}
+.tv-modal-pessoas button[aria-pressed=true]{background:#fff;color:#13202c;border-color:#fff}
+.tv-modal-estados button{flex:1 1 30%;min-height:84px;border-radius:1vw;border:3px solid;font:inherit;font-size:1.3em;font-weight:800;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.tv-modal-estados button:disabled{opacity:.45;cursor:not-allowed}.tv-modal-estados small{font-size:.6em;font-weight:700}
+.tv-modal-dica{color:var(--tmut);margin:1.2vw 0 0;font-size:.95em}
+@media (max-width:900px){.tv-modal-c{padding:16px;border-radius:16px}.tv-modal-estados button{flex-basis:45%}}
 .tv-apt{background:var(--tcard);border-radius:.9vw;padding:.7vw .8vw;border-left:.45vw solid;min-height:7vw;display:flex;flex-direction:column;gap:.15vw}
 .tv-apt-top{display:flex;align-items:center;gap:.6vw}.tv-apt-top b{font-size:1.45em;line-height:1.1}
 .tv .sv-ci{font-size:.75em;padding:.1em .4em}
